@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Insureflowai</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>insureflowai</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIMainStoryboardFile</key>
+	<string>Main</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+
+	<!-- ==============================================================
+	     PERMISSION USAGE DESCRIPTIONS
+	     iOS rejects a build that uses a protected API without the
+	     matching NS*UsageDescription string, and shows this exact text
+	     in the system prompt. Strings are user-facing - keep them
+	     specific about the InsureFlowAI feature that needs the data.
+	     ============================================================== -->
+
+	<key>NSCameraUsageDescription</key>
+	<string>InsureFlowAI uses the camera to capture vehicle inspection photos for InsureSnap and to scan policy documents and RC books.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>InsureFlowAI uses the microphone to record audio notes and video walkarounds during a vehicle inspection.</string>
+
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>InsureFlowAI needs access to your photos so you can attach existing inspection images and policy documents to a quote.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>InsureFlowAI saves inspection photos and generated quote PDFs to your photo library.</string>
+
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>InsureFlowAI records your location to geotag vehicle inspections and to show branch and territory context on your dashboard.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>InsureFlowAI uses your location in the background to log field visits and geotag inspections while you work.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>InsureFlowAI uses your location in the background to log field visits and geotag inspections while you work.</string>
+
+	<key>NSContactsUsageDescription</key>
+	<string>InsureFlowAI reads your contacts so you can add an existing contact as a customer on a quote without retyping their details.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>InsureFlowAI adds policy renewal due dates to your calendar so you do not miss a follow-up.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>InsureFlowAI adds policy renewal due dates to your calendar so you do not miss a follow-up.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>InsureFlowAI creates reminders for pending renewals and inspection follow-ups.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>InsureFlowAI creates reminders for pending renewals and inspection follow-ups.</string>
+
+	<key>NSFaceIDUsageDescription</key>
+	<string>InsureFlowAI uses Face ID to unlock your saved session without re-entering your password.</string>
+
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>InsureFlowAI connects to Bluetooth diagnostic accessories used during vehicle inspections.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>InsureFlowAI connects to Bluetooth diagnostic accessories used during vehicle inspections.</string>
+
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>InsureFlowAI transcribes your spoken notes so you can dictate inspection remarks instead of typing.</string>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>InsureFlowAI uses this identifier only to measure in-app feature usage. It is never used for advertising.</string>
+
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>remote-notification</string>
+		<string>location</string>
+	</array>
+
+	<!--
+	  Cleartext HTTP for the local Django dev server only. The emulator/simulator
+	  reaches `runserver` over plain HTTP on localhost; everything else still
+	  requires HTTPS under App Transport Security. Do not add a production host
+	  here - fix that host's TLS instead.
+	-->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<false/>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>localhost</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<false/>
+			</dict>
+		</dict>
+	</dict>
+</dict>
+</plist>

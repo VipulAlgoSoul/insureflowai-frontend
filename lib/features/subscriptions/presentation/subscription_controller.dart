@@ -1,0 +1,73 @@
+import 'package:flutter/foundation.dart';
+
+import '../../../core/network/api_exception.dart';
+import '../../home/presentation/dashboard_controller.dart' show LoadState;
+import '../data/subscription_repository.dart';
+import '../domain/entitlements.dart';
+import '../domain/subscription.dart';
+import '../domain/subscription_plan.dart';
+
+/// Holds the current subscription and the entitlements derived from it.
+///
+/// Reads the plan from the signed-in user today; once the subscription
+/// endpoints exist, [SubscriptionRepository] starts returning the richer
+/// object and this controller needs no change.
+class SubscriptionController extends ChangeNotifier {
+  SubscriptionController({required SubscriptionRepository repository})
+    : _repository = repository;
+
+  final SubscriptionRepository _repository;
+
+  LoadState _state = LoadState.idle;
+  Subscription _subscription = Subscription.fromPlan(SubscriptionPlan.basic);
+  SubscriptionUsage? _usage;
+  String? _errorMessage;
+
+  LoadState get state => _state;
+  Subscription get subscription => _subscription;
+  SubscriptionUsage? get usage => _usage;
+  String? get errorMessage => _errorMessage;
+  bool get isLoading => _state == LoadState.loading;
+
+  SubscriptionPlan get plan => _subscription.plan;
+
+  /// Gating helper. Remember this is advisory - the backend enforces the real
+  /// rule; see [Entitlements].
+  Entitlements get entitlements => Entitlements(_subscription.plan);
+
+  bool allows(Feature feature) => entitlements.allows(feature);
+
+  /// [planFromProfile] comes from the signed-in [AppUser], which is the
+  /// authoritative source today and the fallback once the endpoints land.
+  Future<void> load({required SubscriptionPlan planFromProfile}) async {
+    if (_state == LoadState.loading) return;
+
+    _state = LoadState.loading;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      _subscription = await _repository.fetchCurrent(
+        fallbackPlan: planFromProfile,
+      );
+      _usage = await _repository.fetchUsage();
+      _state = LoadState.ready;
+    } on ApiException catch (e) {
+      // Keep the profile's plan rather than dropping to basic: a failed
+      // network call must not silently revoke a paid user's features.
+      _subscription = Subscription.fromPlan(planFromProfile);
+      _errorMessage = e.message;
+      _state = LoadState.error;
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  void reset() {
+    _subscription = Subscription.fromPlan(SubscriptionPlan.basic);
+    _usage = null;
+    _state = LoadState.idle;
+    _errorMessage = null;
+    notifyListeners();
+  }
+}

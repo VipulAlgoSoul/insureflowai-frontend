@@ -1,0 +1,395 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/brand_mark.dart';
+import '../../auth/presentation/auth_controller.dart';
+import '../domain/entitlements.dart';
+import '../domain/subscription_plan.dart';
+import 'plan_badge.dart';
+import 'subscription_controller.dart';
+
+/// Shows the user's current plan and what each plan includes.
+///
+/// Scope note: this reads state, it does not sell. There is no checkout,
+/// no price and no plan-change call, because the backend has no billing
+/// endpoints yet - the plan is a field on the user row that an admin sets.
+/// Tomorrow's work is to make [SubscriptionRepository.useRemoteEndpoints]
+/// true and add the upgrade action; the layout here already has the slot.
+class SubscriptionScreen extends StatefulWidget {
+  const SubscriptionScreen({super.key});
+
+  @override
+  State<SubscriptionScreen> createState() => _SubscriptionScreenState();
+}
+
+class _SubscriptionScreenState extends State<SubscriptionScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final user = context.read<AuthController>().user;
+      if (user == null) return;
+      context.read<SubscriptionController>().load(planFromProfile: user.plan);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final controller = context.watch<SubscriptionController>();
+    final currentPlan = controller.plan;
+
+    return Scaffold(
+      backgroundColor: colors.bgMain,
+      appBar: AppBar(
+        backgroundColor: colors.bgNav,
+        title: const Text(
+          'Subscription',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          _CurrentPlanCard(controller: controller),
+          const SizedBox(height: 22),
+          Text(
+            'Plans',
+            style: TextStyle(
+              color: colors.textMain,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Plan changes are handled by your administrator for now.',
+            style: TextStyle(color: colors.textMuted, fontSize: 12.3),
+          ),
+          const SizedBox(height: 12),
+          for (final plan in SubscriptionPlan.values) ...[
+            _PlanCard(plan: plan, isCurrent: plan == currentPlan),
+            const SizedBox(height: 10),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CurrentPlanCard extends StatelessWidget {
+  const _CurrentPlanCard({required this.controller});
+
+  final SubscriptionController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final subscription = controller.subscription;
+    final usage = controller.usage;
+
+    return AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Your plan',
+                style: TextStyle(color: colors.textMuted, fontSize: 12.3),
+              ),
+              const Spacer(),
+              PlanBadge(plan: subscription.plan),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            subscription.plan.label,
+            style: TextStyle(
+              color: colors.textMain,
+              fontSize: 26,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subscription.status.label,
+            style: TextStyle(
+              color: subscription.isActive ? colors.success : colors.warning,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+
+          // Only rendered when the server actually told us. Nothing here is
+          // invented - no endpoint means no renewal date, so no row.
+          if (subscription.renewsOn != null) ...[
+            const SizedBox(height: 14),
+            _InfoRow(
+              icon: Icons.event_outlined,
+              label: 'Renews on',
+              value: _formatDate(subscription.renewsOn!),
+            ),
+          ],
+          if (subscription.priceLabel != null) ...[
+            const SizedBox(height: 8),
+            _InfoRow(
+              icon: Icons.payments_outlined,
+              label: 'Price',
+              value: subscription.priceLabel!,
+            ),
+          ],
+
+          if (usage != null) ...[
+            const SizedBox(height: 18),
+            Divider(color: colors.border, height: 1),
+            const SizedBox(height: 14),
+            Text(
+              'This month (${usage.month})',
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _UsageRow(
+              label: 'AI chats',
+              used: usage.aiChats,
+              limit: controller.entitlements.limitFor('ai_chats'),
+            ),
+            _UsageRow(
+              label: 'WhatsApp reminders',
+              used: usage.whatsappReminders,
+              limit: controller.entitlements.limitFor('whatsapp_reminders'),
+            ),
+            _UsageRow(
+              label: 'Quotes saved',
+              used: usage.quotesSaved,
+              limit: controller.entitlements.limitFor('quotes_saved'),
+            ),
+          ] else ...[
+            const SizedBox(height: 14),
+            Text(
+              'Usage tracking appears here once the subscription API is '
+              'connected.',
+              style: TextStyle(
+                color: colors.textMuted,
+                fontSize: 11.8,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String _formatDate(DateTime date) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', //
+    ];
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+}
+
+class _PlanCard extends StatelessWidget {
+  const _PlanCard({required this.plan, required this.isCurrent});
+
+  final SubscriptionPlan plan;
+  final bool isCurrent;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final features = Entitlements(plan).exclusiveToThisPlan;
+    final accent = isCurrent ? colors.primary : colors.border;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.bgCard,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(
+          color: isCurrent ? accent.withValues(alpha: 0.5) : colors.border,
+          width: isCurrent ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                plan.label,
+                style: TextStyle(
+                  color: colors.textMain,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (isCurrent)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'CURRENT',
+                    style: TextStyle(
+                      color: colors.primary,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (features.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              plan == SubscriptionPlan.basic
+                  ? 'Includes'
+                  : 'Everything below, plus',
+              style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+            ),
+            const SizedBox(height: 8),
+            for (final feature in features)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 7),
+                child: Row(
+                  children: [
+                    Icon(Icons.check, size: 14, color: colors.success),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        feature.label,
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 12.3,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Row(
+      children: [
+        Icon(icon, size: 15, color: colors.textMuted),
+        const SizedBox(width: 8),
+        Text(label, style: TextStyle(color: colors.textMuted, fontSize: 12.3)),
+        const Spacer(),
+        Text(
+          value,
+          style: TextStyle(
+            color: colors.textMain,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _UsageRow extends StatelessWidget {
+  const _UsageRow({
+    required this.label,
+    required this.used,
+    required this.limit,
+  });
+
+  final String label;
+  final int used;
+
+  /// null means unmetered on this plan.
+  final int? limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final cap = limit;
+    // Guard the divide: a zero cap (Basic's WhatsApp allowance) would make
+    // used/cap infinite.
+    final fraction =
+        (cap == null || cap == 0)
+            ? 0.0
+            : (used / cap).clamp(0.0, 1.0).toDouble();
+    final isOver = cap != null && cap > 0 && used >= cap;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(color: colors.textSecondary, fontSize: 12.2),
+                ),
+              ),
+              Text(
+                cap == null
+                    ? '$used · Unlimited'
+                    : cap == 0
+                    ? 'Not included'
+                    : '$used / $cap',
+                style: TextStyle(
+                  color: isOver ? colors.warning : colors.textMuted,
+                  fontSize: 11.8,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          if (cap != null && cap > 0) ...[
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: fraction,
+                minHeight: 5,
+                backgroundColor: colors.bgControl,
+                color: isOver ? colors.warning : colors.primary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

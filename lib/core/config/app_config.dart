@@ -1,0 +1,101 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
+
+/// Where the Flutter app finds the Django backend, and the endpoint paths it
+/// talks to.
+///
+/// The app is a pure client - it has no database of its own. Users, members
+/// and subscriptions all live in the same Postgres instance the Django site
+/// uses; the only thing stored on the device is the JWT pair (see
+/// [TokenStore]), and that is a cache of a server-issued credential, not data.
+class AppConfig {
+  const AppConfig._();
+
+  /// Overridable at build time so a device/staging build needs no code edit:
+  ///
+  /// ```
+  /// flutter run --dart-define=IFA_API_BASE_URL=http://192.168.1.20:8000
+  /// ```
+  static const String _baseUrlOverride = String.fromEnvironment(
+    'IFA_API_BASE_URL',
+    defaultValue: '',
+  );
+
+  /// Base origin of the Django server, no trailing slash.
+  ///
+  /// The default is the *local* dev server, per the brief. Each platform needs
+  /// a different spelling of "the machine running `manage.py runserver`":
+  ///  - Android emulator: `10.0.2.2` is the host loopback alias. `localhost`
+  ///    there means the emulator itself and would refuse the connection.
+  ///  - iOS simulator / desktop / web: they share the host's network stack,
+  ///    so plain `localhost` is correct.
+  ///
+  /// A *physical* Android device matches neither - use the dart-define above
+  /// with your machine's LAN IP, or `adb reverse tcp:8000 tcp:8000`.
+  static String get baseUrl {
+    if (_baseUrlOverride.isNotEmpty) return _baseUrlOverride;
+    if (kIsWeb) return 'http://localhost:8000';
+    if (Platform.isAndroid) return 'http://10.0.2.2:8000';
+    return 'http://localhost:8000';
+  }
+
+  static String get apiRoot => '$baseUrl/api/v1';
+
+  /// Dev escape hatch: skip the sign-in screen and land straight on the app
+  /// shell with a stub user.
+  ///
+  /// ```
+  /// flutter run --dart-define=IFA_BYPASS_AUTH=true
+  /// ```
+  ///
+  /// `kDebugMode` is AND-ed in deliberately, so even a release build that was
+  /// handed the define still gets real auth -- the flag cannot ship enabled.
+  /// Nothing is signed in for real: there is no token, so every authenticated
+  /// call still 401s and data-backed screens render empty. This exists to work
+  /// on UI without a backend, not to fake a session.
+  static bool get bypassAuth =>
+      kDebugMode &&
+      const bool.fromEnvironment('IFA_BYPASS_AUTH', defaultValue: false);
+
+  // --- Endpoints -----------------------------------------------------------
+  // Verified against the running backend. `login` and `tokenRefresh` are
+  // SimpleJWT's TokenObtainPairView / TokenRefreshView; the rest are the
+  // project's own DRF views.
+
+  /// POST {email, password} -> 200 {access, refresh} | 401 {detail}
+  static const String login = '/auth/login/';
+
+  /// POST {refresh} -> 200 {access, refresh}
+  ///
+  /// Returns a *new* refresh token as well, because the backend sets
+  /// `ROTATE_REFRESH_TOKENS: True`. Both halves must be persisted or the
+  /// session dies at the old refresh token's expiry.
+  static const String tokenRefresh = '/auth/token/refresh/';
+
+  /// GET -> {status, user{...}} - see [AppUser.fromJson]
+  static const String profile = '/auth/profile/';
+
+  /// GET -> {status, data{...}} - see [DashboardStats.fromJson]
+  static const String dashboardStats = '/dashboard/stats/';
+
+  /// GET -> {status, data[{title, link, description, pubDate}]}
+  ///
+  /// The "Industry Insights" feed behind the home screen's news section. It
+  /// predates the versioned API and is served from `/api/insurance-news`, so
+  /// this is an absolute URL rather than a path under [apiRoot]. It needs no
+  /// authentication.
+  static String get insuranceNews => '$baseUrl/api/insurance-news';
+
+  /// Subscriptions land tomorrow. These paths are the *expected* shape and
+  /// are not live yet - [SubscriptionRepository] is wired to derive the plan
+  /// from the user profile until they exist. Confirm against the backend
+  /// before relying on them.
+  static const String subscriptionCurrent = '/subscriptions/current/';
+  static const String subscriptionPlans = '/subscriptions/plans/';
+  static const String subscriptionUsage = '/subscriptions/usage/';
+
+  // --- Timeouts ------------------------------------------------------------
+  static const Duration connectTimeout = Duration(seconds: 15);
+  static const Duration receiveTimeout = Duration(seconds: 20);
+}
