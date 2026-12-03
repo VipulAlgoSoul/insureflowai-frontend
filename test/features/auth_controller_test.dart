@@ -66,16 +66,19 @@ class _FakeAuthRepository implements AuthRepository {
 
 void main() {
   group('restoreSession', () {
-    test('with no stored token, lands signed out without a network call', () async {
-      final repo = _FakeAuthRepository(storedSession: false);
-      final controller = AuthController(repository: repo);
+    test(
+      'with no stored token, lands signed out without a network call',
+      () async {
+        final repo = _FakeAuthRepository(storedSession: false);
+        final controller = AuthController(repository: repo);
 
-      await controller.restoreSession();
+        await controller.restoreSession();
 
-      expect(controller.status, AuthStatus.signedOut);
-      expect(controller.user, isNull);
-      expect(controller.errorMessage, isNull);
-    });
+        expect(controller.status, AuthStatus.signedOut);
+        expect(controller.user, isNull);
+        expect(controller.errorMessage, isNull);
+      },
+    );
 
     test('with a valid stored token, restores the user', () async {
       final repo = _FakeAuthRepository(
@@ -111,24 +114,27 @@ void main() {
       expect(repo.signOutCalls, 1);
     });
 
-    test('a network failure does surface, and keeps the stored token', () async {
-      // The session may well still be valid - the server was unreachable, so
-      // say so rather than silently discarding a good credential.
-      final repo = _FakeAuthRepository(
-        storedSession: true,
-        profileError: const ApiException(
-          message: 'Cannot reach the InsureFlowAI server.',
-          kind: ApiErrorKind.network,
-        ),
-      );
-      final controller = AuthController(repository: repo);
+    test(
+      'a network failure does surface, and keeps the stored token',
+      () async {
+        // The session may well still be valid - the server was unreachable, so
+        // say so rather than silently discarding a good credential.
+        final repo = _FakeAuthRepository(
+          storedSession: true,
+          profileError: const ApiException(
+            message: 'Cannot reach the InsureFlowAI server.',
+            kind: ApiErrorKind.network,
+          ),
+        );
+        final controller = AuthController(repository: repo);
 
-      await controller.restoreSession();
+        await controller.restoreSession();
 
-      expect(controller.status, AuthStatus.signedOut);
-      expect(controller.errorMessage, contains('Cannot reach'));
-      expect(repo.signOutCalls, 0);
-    });
+        expect(controller.status, AuthStatus.signedOut);
+        expect(controller.errorMessage, contains('Cannot reach'));
+        expect(repo.signOutCalls, 0);
+      },
+    );
   });
 
   group('signIn', () {
@@ -223,17 +229,20 @@ void main() {
       expect(repo.signOutCalls, 1);
     });
 
-    test('handleSessionExpired ejects a signed-in user with a reason', () async {
-      final repo = _FakeAuthRepository(signInResult: _user);
-      final controller = AuthController(repository: repo);
-      await controller.signIn(email: 'a@b.com', password: 'x');
+    test(
+      'handleSessionExpired ejects a signed-in user with a reason',
+      () async {
+        final repo = _FakeAuthRepository(signInResult: _user);
+        final controller = AuthController(repository: repo);
+        await controller.signIn(email: 'a@b.com', password: 'x');
 
-      controller.handleSessionExpired();
+        controller.handleSessionExpired();
 
-      expect(controller.status, AuthStatus.signedOut);
-      expect(controller.user, isNull);
-      expect(controller.errorMessage, contains('session has expired'));
-    });
+        expect(controller.status, AuthStatus.signedOut);
+        expect(controller.user, isNull);
+        expect(controller.errorMessage, contains('session has expired'));
+      },
+    );
 
     test('handleSessionExpired is a no-op when already signed out', () async {
       // Several parallel 401s can each fire this; it must not overwrite a

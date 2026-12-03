@@ -10,11 +10,16 @@ import 'core/widgets/brand_mark.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/auth/presentation/auth_controller.dart';
 import 'features/auth/presentation/sign_in_screen.dart';
+import 'features/calculator/data/calculator_repository.dart';
 import 'features/home/data/dashboard_repository.dart';
 import 'features/home/presentation/dashboard_controller.dart';
 import 'features/shell/presentation/app_shell.dart';
 import 'features/subscriptions/data/subscription_repository.dart';
 import 'features/subscriptions/presentation/subscription_controller.dart';
+import 'features/crm/data/crm_repository.dart';
+import 'features/insuresnap/data/insuresnap_repository.dart';
+import 'features/quotes/data/quotes_repository.dart';
+import 'features/renewals/data/renewals_repository.dart';
 
 /// Composition root: builds the single object graph and hands it to the tree.
 ///
@@ -39,6 +44,11 @@ class InsureFlowApp extends StatelessWidget {
     );
     final dashboardRepository = DashboardRepository(client: apiClient);
     final subscriptionRepository = SubscriptionRepository(client: apiClient);
+    final calculatorRepository = CalculatorRepository(client: apiClient);
+    final crmRepository = CrmRepository(client: apiClient);
+    final quotesRepository = QuotesRepository(client: apiClient);
+    final renewalsRepository = RenewalsRepository(client: apiClient);
+    final insuresnapRepository = InsuresnapRepository(client: apiClient);
 
     return MultiProvider(
       providers: [
@@ -60,22 +70,31 @@ class InsureFlowApp extends StatelessWidget {
               (_) => SubscriptionController(repository: subscriptionRepository),
         ),
         ChangeNotifierProvider<ThemeController>.value(value: themeController),
+        // Read by each calculator screen's own controller, which lives only
+        // as long as that screen.
+        Provider<CalculatorRepository>.value(value: calculatorRepository),
+        // Work tools: each screen creates its own controller from these.
+        Provider<CrmRepository>.value(value: crmRepository),
+        Provider<QuotesRepository>.value(value: quotesRepository),
+        Provider<RenewalsRepository>.value(value: renewalsRepository),
+        Provider<InsuresnapRepository>.value(value: insuresnapRepository),
       ],
       // Only the theme rebuilds on a toggle; the providers above are outside
       // the consumer so a theme change never re-creates a controller and drops
       // its state.
       child: Consumer<ThemeController>(
-        builder: (context, theme, _) => MaterialApp(
-          title: 'InsureFlowAI',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.dark(),
-          // Default when nothing is stored is light, matching the web shell's
-          // `readSavedTheme() || (isPhone ? 'light' : 'dark')` in `base.html`
-          // for a phone viewport. See [ThemeController].
-          themeMode: theme.mode,
-          home: const AuthGate(),
-        ),
+        builder:
+            (context, theme, _) => MaterialApp(
+              title: 'InsureFlowAI',
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.light(),
+              darkTheme: AppTheme.dark(),
+              // Default when nothing is stored is light, matching the web shell's
+              // `readSavedTheme() || (isPhone ? 'light' : 'dark')` in `base.html`
+              // for a phone viewport. See [ThemeController].
+              themeMode: theme.mode,
+              home: const AuthGate(),
+            ),
       ),
     );
   }

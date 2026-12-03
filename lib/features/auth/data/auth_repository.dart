@@ -74,10 +74,18 @@ class AuthRepository {
   /// [fetchProfile] does that.
   Future<bool> hasStoredSession() => _tokenStore.hasSession();
 
-  /// Drops the local session.
-  ///
-  /// Local-only by design: `BLACKLIST_AFTER_ROTATION` is False and
-  /// `token_blacklist` is not installed server-side, so there is no endpoint
-  /// to revoke against. If one is added later, call it here before clearing.
-  Future<void> signOut() => _tokenStore.clear();
+  /// Retires the refresh token server-side (`token_blacklist`), then drops
+  /// the local session. The server call is best-effort: signing out must work
+  /// offline too, and the local tokens are cleared whatever it answers.
+  Future<void> signOut() async {
+    final refresh = await _tokenStore.readRefreshToken();
+    if (refresh != null) {
+      try {
+        await _client.post(AppConfig.logout, body: {'refresh': refresh});
+      } on ApiException {
+        // Offline or already expired: nothing more to revoke.
+      }
+    }
+    await _tokenStore.clear();
+  }
 }

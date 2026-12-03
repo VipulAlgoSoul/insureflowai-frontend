@@ -63,8 +63,13 @@ void main() {
     test('advanced unlocks everything', () {
       const e = Entitlements(SubscriptionPlan.advanced);
       for (final feature in Feature.values) {
-        expect(e.allows(feature), isTrue, reason: '${feature.label} should be '
-            'available on Pro+');
+        expect(
+          e.allows(feature),
+          isTrue,
+          reason:
+              '${feature.label} should be '
+              'available on Pro+',
+        );
       }
     });
 
@@ -72,10 +77,7 @@ void main() {
       const basic = Entitlements(SubscriptionPlan.basic);
 
       expect(basic.requiredPlanFor(Feature.aiChat), SubscriptionPlan.pro);
-      expect(
-        basic.requiredPlanFor(Feature.reports),
-        SubscriptionPlan.advanced,
-      );
+      expect(basic.requiredPlanFor(Feature.reports), SubscriptionPlan.advanced);
       expect(basic.requiredPlanFor(Feature.motorQuotes), isNull);
     });
 
@@ -94,8 +96,9 @@ void main() {
         isNull,
       );
       expect(
-        const Entitlements(SubscriptionPlan.basic)
-            .limitFor('whatsapp_reminders'),
+        const Entitlements(
+          SubscriptionPlan.basic,
+        ).limitFor('whatsapp_reminders'),
         0,
       );
     });

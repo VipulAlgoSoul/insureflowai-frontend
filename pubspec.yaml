@@ -40,6 +40,7 @@ dependencies:
   permission_handler: ^11.3.1
   shared_preferences: ^2.5.3
   flutter_svg: ^2.2.2
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
@@ -67,6 +68,8 @@ flutter:
   # apps/core/static/core/images/ so the app and the web UI show the same mark.
   assets:
     - assets/images/
+    - assets/images/brand/
+    - assets/images/hub/
     # Split out of the Django side's dashboard/img/mobile_tool_icons.svg
     # sprite, one file per <symbol>, so the app's tool tiles use the same
     # illustrations as the mobile web dashboard.

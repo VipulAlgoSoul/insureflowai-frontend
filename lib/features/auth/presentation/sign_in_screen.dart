@@ -109,56 +109,56 @@ class _SignInScreenState extends State<SignInScreen> {
                 ),
               ),
               LayoutBuilder(
-            builder: (context, constraints) {
-              return SingleChildScrollView(
-                // 16px padding, matching the mobile breakpoint.
-                padding: const EdgeInsets.all(16),
-                child: ConstrainedBox(
-                  // The desktop form column caps at 440px; keeping that cap
-                  // means a tablet or a phone in landscape gets a centred
-                  // card instead of a stretched one.
-                  constraints: BoxConstraints(
-                    minHeight: constraints.maxHeight - 32,
-                    maxWidth: 440,
-                  ),
-                  child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const _BrandStrip(),
-                        const SizedBox(height: 14), // .auth-wrapper gap
-                        _FormCard(
-                          formKey: _formKey,
-                          emailController: _emailController,
-                          passwordController: _passwordController,
-                          passwordFocus: _passwordFocus,
-                          obscurePassword: _obscurePassword,
-                          onToggleObscure:
-                              () => setState(
-                                () => _obscurePassword = !_obscurePassword,
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    // 16px padding, matching the mobile breakpoint.
+                    padding: const EdgeInsets.all(16),
+                    child: ConstrainedBox(
+                      // The desktop form column caps at 440px; keeping that cap
+                      // means a tablet or a phone in landscape gets a centred
+                      // card instead of a stretched one.
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight - 32,
+                        maxWidth: 440,
+                      ),
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const _BrandStrip(),
+                            const SizedBox(height: 14), // .auth-wrapper gap
+                            _FormCard(
+                              formKey: _formKey,
+                              emailController: _emailController,
+                              passwordController: _passwordController,
+                              passwordFocus: _passwordFocus,
+                              obscurePassword: _obscurePassword,
+                              onToggleObscure:
+                                  () => setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  ),
+                              validateEmail: _validateEmail,
+                              validatePassword: _validatePassword,
+                              errorMessage: auth.errorMessage,
+                              isBusy: isBusy,
+                              onSubmit: _submit,
+                            ),
+                            const SizedBox(height: 18),
+                            Text(
+                              'InsureFlowAI — © ${DateTime.now().year} '
+                              'All rights reserved.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: colors.textMuted,
+                                fontSize: 11.5,
                               ),
-                          validateEmail: _validateEmail,
-                          validatePassword: _validatePassword,
-                          errorMessage: auth.errorMessage,
-                          isBusy: isBusy,
-                          onSubmit: _submit,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 18),
-                        Text(
-                          'InsureFlowAI — © ${DateTime.now().year} '
-                          'All rights reserved.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-              );
+                  );
                 },
               ),
             ],

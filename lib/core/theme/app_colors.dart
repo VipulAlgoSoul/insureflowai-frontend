@@ -177,8 +177,8 @@ class AppColors extends ThemeExtension<AppColors> {
     // rgba(255, 255, 255, 0.06).
     navBorder: Color(0x0FFFFFFF),
     navItem: Color(0xFFAEB4BF),
-    navItemActive: Color(0xFFFFFFFF),
-    navActivePill: Color(0xFFFF7468),
+    navItemActive: Color(0xFFFF5F52),
+    navActivePill: Color(0x29FF7567),
     searchBg: Color(0xFF102033),
     searchBorder: Color(0x1FB0C5DC),
   );
@@ -228,12 +228,14 @@ class AppColors extends ThemeExtension<AppColors> {
     // `var(--bg-card-hover)`: the phone block's `var(--bg-card)` loses the
     // cascade to the later `.m-news-item-card` rule at dashboard.css:3178.
     newsCardBg: Color(0xFFFFFAF3),
-    // The phone block forces the same dark bottom nav in both themes.
-    navBg: Color(0xFF17181B),
-    navBorder: Color(0x0FFFFFFF),
-    navItem: Color(0xFFAEB4BF),
-    navItemActive: Color(0xFFFFFFFF),
-    navActivePill: Color(0xFFFF7468),
+    // The current web nav: a frosted white layer (rgba(255,255,255,0.9))
+    // over the dark pill, slate labels, coral active item on a coral tint.
+    navBg: Color(0xFAFFFFFF),
+    navBorder: Color(0x1A182334),
+    navItem: Color(0xFF334155),
+    navItemActive: Color(0xFFFF5F52),
+    // rgba(255, 117, 103, 0.16).
+    navActivePill: Color(0x29FF7567),
     // rgba(255, 255, 255, 0.92) / rgba(15, 23, 42, 0.07).
     searchBg: Color(0xEBFFFFFF),
     searchBorder: Color(0x120F172A),

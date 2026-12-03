@@ -61,15 +61,18 @@ void main() {
       expect(user.role.canUseCalculators, isFalse);
     });
 
-    test('an unknown plan degrades to basic, never unlocking paid features', () {
-      final user = AppUser.fromJson({
-        ...agentPayload,
-        'subscription_plan': 'enterprise_tier_9',
-      });
+    test(
+      'an unknown plan degrades to basic, never unlocking paid features',
+      () {
+        final user = AppUser.fromJson({
+          ...agentPayload,
+          'subscription_plan': 'enterprise_tier_9',
+        });
 
-      expect(user.plan, SubscriptionPlan.basic);
-      expect(user.plan.isPaid, isFalse);
-    });
+        expect(user.plan, SubscriptionPlan.basic);
+        expect(user.plan.isPaid, isFalse);
+      },
+    );
 
     test('missing and null fields do not throw', () {
       final user = AppUser.fromJson(const {});

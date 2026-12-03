@@ -44,8 +44,9 @@ void main() {
 
     test('clamps an out-of-range health value', () {
       expect(
-        DashboardStats.fromJson(const {'portfolio_health': 140})
-            .portfolioHealth,
+        DashboardStats.fromJson(const {
+          'portfolio_health': 140,
+        }).portfolioHealth,
         100,
       );
       expect(
@@ -65,8 +66,9 @@ void main() {
 
     test('status bands line up with their thresholds', () {
       String labelFor(num health) =>
-          DashboardStats.fromJson({'portfolio_health': health})
-              .healthStatusLabel;
+          DashboardStats.fromJson({
+            'portfolio_health': health,
+          }).healthStatusLabel;
 
       expect(labelFor(0), 'No Data');
       expect(labelFor(1), 'Needs Attention');

@@ -106,10 +106,7 @@ void main() {
         DioExceptionType.transformTimeout,
       ]) {
         final e = ApiException.fromDio(
-          DioException(
-            requestOptions: RequestOptions(path: '/x/'),
-            type: type,
-          ),
+          DioException(requestOptions: RequestOptions(path: '/x/'), type: type),
         );
         expect(e.kind, ApiErrorKind.timeout, reason: '$type');
       }

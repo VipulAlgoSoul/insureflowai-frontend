@@ -72,10 +72,18 @@ class ApiException implements Exception {
       final rawDetail = data['detail'];
       if (rawDetail is String) detail = rawDetail;
 
+      // The project's own views (the calculators among them) answer
+      // {"status": "error", "message": "..."}. Without this, "status" would
+      // be read as a field error and the agent would see just "error".
+      final rawMessage = data['message'];
+      if (detail == null && rawMessage is String) detail = rawMessage;
+
       // Serializer errors: {"field": ["msg", ...]} or {"field": "msg"}.
       for (final entry in data.entries) {
         final key = entry.key.toString();
-        if (key == 'detail' || key == 'code') continue;
+        if (const {'detail', 'code', 'status', 'message'}.contains(key)) {
+          continue;
+        }
         final value = entry.value;
         if (value is List && value.isNotEmpty) {
           fields[key] = value.map((e) => e.toString()).join(' ');

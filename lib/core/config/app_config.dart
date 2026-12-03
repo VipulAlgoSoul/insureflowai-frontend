@@ -73,6 +73,9 @@ class AppConfig {
   /// session dies at the old refresh token's expiry.
   static const String tokenRefresh = '/auth/token/refresh/';
 
+  /// POST {refresh} -> 200. Blacklists the refresh token (sign out).
+  static const String logout = '/auth/logout/';
+
   /// GET -> {status, user{...}} - see [AppUser.fromJson]
   static const String profile = '/auth/profile/';
 
@@ -86,6 +89,29 @@ class AppConfig {
   /// this is an absolute URL rather than a path under [apiRoot]. It needs no
   /// authentication.
   static String get insuranceNews => '$baseUrl/api/insurance-news';
+
+  // --- Work tools (CRM, My Quotes, Renewals, InsureSnap) -------------------
+  static const String crm = '/crm/';
+  static const String crmLeads = '/crm/leads/';
+  static String crmLead(int id) => '/crm/leads/$id/';
+  static String crmLeadStatus(int id) => '/crm/leads/$id/status/';
+
+  static const String quotesSummary = '/quotes/';
+  static const String quotesList = '/quotes/list/';
+  static String quoteDetail(String kind, int id) => '/quotes/$kind/$id/';
+  static String quoteStatus(String kind, int id) => '/quotes/$kind/$id/status/';
+
+  static const String renewals = '/renewals/';
+  static String renewalStatus(int id) => '/renewals/$id/status/';
+
+  static const String inspections = '/insuresnap/';
+  static String inspection(int id) => '/insuresnap/$id/';
+  static String inspectionSend(int id) => '/insuresnap/$id/send/';
+  static String inspectionRegenerate(int id) => '/insuresnap/$id/regenerate/';
+  static String inspectionCancel(int id) => '/insuresnap/$id/cancel/';
+
+  // Calculator routes live with their products in
+  // `features/calculator/data/calc_product.dart`.
 
   /// Subscriptions land tomorrow. These paths are the *expected* shape and
   /// are not live yet - [SubscriptionRepository] is wired to derive the plan

@@ -60,6 +60,9 @@ class ApiClient {
   static const _unauthenticatedPaths = {
     AppConfig.login,
     AppConfig.tokenRefresh,
+    // Signing out sends the refresh token in the body; an expired access
+    // token must not set off a refresh (which would rotate it) first.
+    AppConfig.logout,
   };
 
   bool _isUnauthenticatedPath(String? path) =>
@@ -196,6 +199,13 @@ class ApiClient {
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }
+  }
+
+  /// The bearer header, for requests that do not go through Dio (an
+  /// [Image.network] of an access-controlled photo).
+  Future<Map<String, String>> authHeaders() async {
+    final token = await _tokenStore.readAccessToken();
+    return token == null ? const {} : {'Authorization': 'Bearer $token'};
   }
 
   /// Exposed for tests that need to assert on the configured Dio.

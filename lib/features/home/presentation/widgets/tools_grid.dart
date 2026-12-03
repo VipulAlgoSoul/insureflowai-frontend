@@ -231,23 +231,62 @@ class _ToolTile extends StatelessWidget {
             // `min-height: 2.65em` reserves two lines so tiles in a row keep
             // a common baseline even when only one label wraps.
             constraints: const BoxConstraints(minHeight: _Spec.labelMinHeight),
-            child: Text(
-              tool.label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.toolLabel,
-                fontSize: _Spec.labelFontSize,
-                fontWeight: FontWeight.w500,
-                height: _Spec.labelLineHeight,
-              ),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final style = _fitLongestWord(
+                  context,
+                  tool.label,
+                  box.maxWidth,
+                  TextStyle(
+                    color: colors.toolLabel,
+                    fontSize: _Spec.labelFontSize,
+                    fontWeight: FontWeight.w500,
+                    height: _Spec.labelLineHeight,
+                  ),
+                );
+                return Text(
+                  tool.label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                );
+              },
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// [style], made just small enough that the longest word of [text] fits in
+/// [maxWidth]. A tile is narrow, so on a small phone or with a large font a
+/// word such as "Calculators" would otherwise break mid-word.
+TextStyle _fitLongestWord(
+  BuildContext context,
+  String text,
+  double maxWidth,
+  TextStyle style,
+) {
+  if (!maxWidth.isFinite) return style;
+  // Measure in the font the Text will really use (the theme's).
+  style = DefaultTextStyle.of(context).style.merge(style);
+  final scaler = MediaQuery.textScalerOf(context);
+  var widest = 0.0;
+  for (final word in text.split(RegExp(r'\s+'))) {
+    final painter = TextPainter(
+      text: TextSpan(text: word, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    if (painter.width > widest) widest = painter.width;
+    painter.dispose();
+  }
+  if (widest <= maxWidth) return style;
+  // A hair under the exact ratio, so rounding never tips it over.
+  return style.copyWith(fontSize: style.fontSize! * (maxWidth / widest) * 0.98);
 }
 
 /// `.m-phone-more-tools summary` — a centred, outlined pill sized to its

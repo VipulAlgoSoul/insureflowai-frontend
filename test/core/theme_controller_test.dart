@@ -26,17 +26,20 @@ void main() {
       expect(controller.mode, ThemeMode.dark);
     });
 
-    test('a value the web shell would never write falls back to light', () async {
-      // `base.html` guards with `saved === 'light' || saved === 'dark'`, so a
-      // stale or hand-edited value must not leave the app themeless.
-      SharedPreferences.setMockInitialValues({
-        ThemeController.storageKey: 'system',
-      });
-      final controller = ThemeController();
-      await controller.load();
+    test(
+      'a value the web shell would never write falls back to light',
+      () async {
+        // `base.html` guards with `saved === 'light' || saved === 'dark'`, so a
+        // stale or hand-edited value must not leave the app themeless.
+        SharedPreferences.setMockInitialValues({
+          ThemeController.storageKey: 'system',
+        });
+        final controller = ThemeController();
+        await controller.load();
 
-      expect(controller.mode, ThemeMode.light);
-    });
+        expect(controller.mode, ThemeMode.light);
+      },
+    );
 
     test('toggle flips the mode and persists the web shell spelling', () async {
       SharedPreferences.setMockInitialValues({});

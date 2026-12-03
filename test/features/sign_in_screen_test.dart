@@ -58,10 +58,7 @@ Widget _wrap(AuthController controller) {
       // do.
       ChangeNotifierProvider<ThemeController>(create: (_) => ThemeController()),
     ],
-    child: MaterialApp(
-      theme: AppTheme.dark(),
-      home: const SignInScreen(),
-    ),
+    child: MaterialApp(theme: AppTheme.dark(), home: const SignInScreen()),
   );
 }
 
@@ -85,8 +82,8 @@ void main() {
   // and a tap at an off-screen point silently hits nothing. A tall, narrow
   // phone-shaped surface keeps the whole form reachable.
   setUp(() {
-    final view = TestWidgetsFlutterBinding.instance.platformDispatcher.views
-        .first;
+    final view =
+        TestWidgetsFlutterBinding.instance.platformDispatcher.views.first;
     view.physicalSize = const Size(420, 1400);
     view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -117,8 +114,9 @@ void main() {
     );
   });
 
-  testWidgets('empty fields are rejected before any network call',
-      (tester) async {
+  testWidgets('empty fields are rejected before any network call', (
+    tester,
+  ) async {
     final repo = _StubAuthRepository();
     await _pumpSignIn(tester, repo);
 
@@ -188,11 +186,11 @@ void main() {
     await _pumpSignIn(tester, _StubAuthRepository());
 
     EditableText passwordField() => tester.widget<EditableText>(
-          find.descendant(
-            of: find.byType(TextFormField).last,
-            matching: find.byType(EditableText),
-          ),
-        );
+      find.descendant(
+        of: find.byType(TextFormField).last,
+        matching: find.byType(EditableText),
+      ),
+    );
 
     expect(passwordField().obscureText, isTrue);
 
@@ -205,8 +203,9 @@ void main() {
     expect(passwordField().obscureText, isTrue);
   });
 
-  testWidgets('the button shows a spinner and blocks double submits',
-      (tester) async {
+  testWidgets('the button shows a spinner and blocks double submits', (
+    tester,
+  ) async {
     // A repository that never completes, to hold the busy state.
     await _pumpSignIn(tester, _SlowAuthRepository());
 
@@ -227,12 +226,9 @@ class _SlowAuthRepository implements AuthRepository {
   Future<bool> hasStoredSession() async => false;
 
   @override
-  Future<AppUser> signIn({
-    required String email,
-    required String password,
-  }) =>
-      // Never resolves, so the UI stays in its authenticating state.
-      Future.any([]);
+  Future<AppUser> signIn({required String email, required String password}) =>
+  // Never resolves, so the UI stays in its authenticating state.
+  Future.any([]);
 
   @override
   Future<AppUser> fetchProfile() async => _user;
