@@ -14,6 +14,7 @@ class Subscription {
     this.renewsOn,
     this.priceLabel,
     this.usage,
+    this.details,
   });
 
   final SubscriptionPlan plan;
@@ -26,6 +27,13 @@ class Subscription {
   final String? priceLabel;
 
   final SubscriptionUsage? usage;
+
+  /// The plan as the superuser set it in the admin (name, limits, features),
+  /// when the server sent it.
+  final PlanDetails? details;
+
+  /// The name to show: the admin's (e.g. "Gold") when known.
+  String get name => details?.name ?? plan.label;
 
   /// What the app can build from the user profile alone, until the dedicated
   /// endpoints exist. The plan is real; the dates and price are simply
@@ -42,7 +50,9 @@ class Subscription {
     }
 
     final usageJson = json['usage'];
+    final hasDetails = json['features'] is Map || json['limits'] is Map;
     return Subscription(
+      details: hasDetails ? PlanDetails.fromJson(json) : null,
       plan: SubscriptionPlan.fromApi(
         (json['plan'] ?? json['subscription_plan']) as String?,
       ),
@@ -66,6 +76,64 @@ class Subscription {
     final now = DateTime.now();
     return renews.difference(DateTime(now.year, now.month, now.day)).inDays;
   }
+}
+
+/// One plan from `GET /subscriptions/plans/` (the admin's Subscription
+/// plans table). Every feature in [features] is enforced by the server; this
+/// copy only decides what the app shows.
+class PlanDetails {
+  const PlanDetails({
+    required this.plan,
+    required this.name,
+    this.tagline = '',
+    this.priceLabel = '',
+    this.included = const [],
+    this.limits = const {},
+    this.features = const {},
+    this.featureLabels = const {},
+  });
+
+  factory PlanDetails.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic> map(Object? v) =>
+        v is Map ? Map<String, dynamic>.from(v) : const {};
+    final plan = SubscriptionPlan.fromApi(
+      (json['plan'] ?? json['subscription_plan']) as String?,
+    );
+    return PlanDetails(
+      plan: plan,
+      name:
+          (json['name'] as String?)?.trim().isNotEmpty == true
+              ? json['name'] as String
+              : plan.label,
+      tagline: json['tagline'] as String? ?? '',
+      priceLabel: json['price_label'] as String? ?? '',
+      included: [
+        for (final item in (json['included'] as List? ?? const [])) '$item',
+      ],
+      limits: {
+        for (final e in map(json['limits']).entries)
+          e.key: (e.value as num?)?.toInt(),
+      },
+      features: {
+        for (final e in map(json['features']).entries) e.key: e.value == true,
+      },
+      featureLabels: {
+        for (final e in map(json['feature_labels']).entries)
+          e.key: '${e.value}',
+      },
+    );
+  }
+
+  final SubscriptionPlan plan;
+  final String name;
+  final String tagline;
+  final String priceLabel;
+  final List<String> included;
+
+  /// `quotes_saved`, `ai_chats`, `whatsapp_reminders`; null = unlimited.
+  final Map<String, int?> limits;
+  final Map<String, bool> features;
+  final Map<String, String> featureLabels;
 }
 
 enum SubscriptionStatus {

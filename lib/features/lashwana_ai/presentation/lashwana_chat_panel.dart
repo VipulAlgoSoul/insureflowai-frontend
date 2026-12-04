@@ -1,0 +1,846 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../subscriptions/presentation/subscription_screen.dart';
+import '../domain/lashwana_models.dart';
+import 'lashwana_controller.dart';
+import 'widgets/lashwana_brand.dart';
+import 'widgets/lashwana_cards.dart';
+import 'widgets/rich_reply.dart';
+
+/// The open chat: a sheet over the whole app (the mock's "Chat window").
+class LashwanaChatPanel extends StatefulWidget {
+  const LashwanaChatPanel({super.key});
+
+  @override
+  State<LashwanaChatPanel> createState() => _LashwanaChatPanelState();
+}
+
+class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
+  final _input = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _send(LashwanaController c, [String? text]) {
+    final value = text ?? _input.text;
+    if (value.trim().isEmpty || c.isBusy) return;
+    if (text == null) _input.clear();
+    c.send(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<LashwanaController>();
+    final colors = context.colors;
+    final media = MediaQuery.of(context);
+
+    return Material(
+      color: Colors.transparent,
+      child: Stack(
+        children: [
+          // Dimmed app behind; a tap minimises, as the header's chevron does.
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: c.minimise,
+              child: const ColoredBox(color: Color(0x73111827)),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: media.padding.top + 12,
+            bottom: 0,
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: LashwanaBrand.panel(context),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(24),
+                ),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33111827),
+                    blurRadius: 30,
+                    offset: Offset(0, -10),
+                  ),
+                ],
+              ),
+              child: Padding(
+                // The panel sits outside a Scaffold, so it makes room for the
+                // keyboard itself.
+                padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+                child: Column(
+                  children: [
+                    _Header(controller: c),
+                    Divider(height: 1, color: colors.border),
+                    Expanded(child: _body(context, c)),
+                    if (c.access?.allowed ?? false) ...[
+                      if (c.attachOpen) _AttachMenu(controller: c),
+                      _Composer(
+                        controller: _input,
+                        focus: _focus,
+                        busy: c.isBusy,
+                        onAttach: c.toggleAttach,
+                        onSend: () => _send(c),
+                        bottomInset:
+                            media.viewInsets.bottom > 0
+                                ? 10
+                                : media.padding.bottom + 12,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, LashwanaController c) {
+    final access = c.access;
+    if (c.isStarting && c.messages.isEmpty) {
+      return const Center(
+        child: CircularProgressIndicator(color: LashwanaBrand.indigo),
+      );
+    }
+    if (access == null) {
+      return _Notice(
+        icon: Icons.cloud_off_outlined,
+        message: c.error ?? 'LashwanaAI could not be reached.',
+        action: 'Try again',
+        onAction: c.retryStart,
+      );
+    }
+    if (!access.allowed) {
+      return access.upgradeRequired
+          ? _Notice(
+            icon: Icons.workspace_premium_outlined,
+            title: 'LashwanaAI is a premium feature',
+            message:
+                '${access.message}\n\nRead policies and RCs, price Private Car '
+                'quotes by chat, and get answers from the knowledge hub.',
+            action: 'See plans',
+            onAction:
+                () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SubscriptionScreen(),
+                  ),
+                ),
+          )
+          : _Notice(icon: Icons.lock_outline, message: access.message);
+    }
+    return _Messages(controller: c, onSend: (t) => _send(c, t));
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.controller});
+  final LashwanaController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    Widget roundButton(IconData icon, String label, VoidCallback onTap) =>
+        Semantics(
+          label: label,
+          button: true,
+          child: InkResponse(
+            onTap: onTap,
+            radius: 24,
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: colors.bgControl,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 20, color: colors.textSecondary),
+            ),
+          ),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+      child: Row(
+        children: [
+          const LashwanaMark(),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'LashwanaAI',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: colors.textMain,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: const BoxDecoration(
+                        color: LashwanaBrand.online,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        controller.isBusy
+                            ? controller.busyLabel
+                            : 'Online · reads documents, answers anything',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF15803D),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          roundButton(
+            Icons.keyboard_arrow_down,
+            'Minimise chat',
+            controller.minimise,
+          ),
+          const SizedBox(width: 6),
+          roundButton(Icons.close, 'Close chat', () => _confirmClose(context)),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmClose(BuildContext context) async {
+    if (!controller.hasConversation) {
+      await controller.close();
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('End this chat?'),
+            content: const Text(
+              'The conversation and any document details read in it are deleted. '
+              'Saved quotes stay in My Quotes.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('End chat'),
+              ),
+            ],
+          ),
+    );
+    if (ok == true) await controller.close();
+  }
+}
+
+class _Messages extends StatelessWidget {
+  const _Messages({required this.controller, required this.onSend});
+  final LashwanaController controller;
+  final ValueChanged<String> onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final items = <Widget>[];
+    final messages = c.messages;
+    for (var i = 0; i < messages.length; i++) {
+      final m = messages[i];
+      items.add(m.isUser ? _UserBubble(m) : _AssistantBubble(m));
+      for (final card in m.cards) {
+        items.add(
+          FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: 0.9,
+            child: LashwanaCardView(card: card, onSend: onSend),
+          ),
+        );
+      }
+    }
+    if (!c.hasConversation && !c.isBusy) {
+      items.add(
+        _Chips(
+          primary: const ['Scan with camera', 'Upload from files'],
+          onPrimary:
+              (label) =>
+                  label.startsWith('Scan') ? c.scanWithCamera() : c.pickFile(),
+          secondary: c.suggestions,
+          onSecondary: onSend,
+        ),
+      );
+    } else if (c.suggestions.isNotEmpty) {
+      items.add(
+        _Chips(primary: c.suggestions, onPrimary: onSend, column: true),
+      );
+    }
+    if (c.isBusy) items.add(_Typing(label: c.busyLabel));
+    if (c.error case final error?) {
+      items.add(_ErrorNote(message: error, onDismiss: c.clearError));
+    }
+
+    // Reversed, so the newest stays in view as the list grows.
+    return ColoredBox(
+      color: LashwanaBrand.messagesBg(context),
+      child: ListView.separated(
+        reverse: true,
+        padding: const EdgeInsets.all(16),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        itemBuilder: (_, i) => items[items.length - 1 - i],
+      ),
+    );
+  }
+}
+
+class _AssistantBubble extends StatelessWidget {
+  const _AssistantBubble(this.message);
+  final LashwanaMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    if (message.text.trim().isEmpty) return const SizedBox.shrink();
+    final colors = context.colors;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.85,
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: LashwanaBrand.bubble(context),
+            border: Border.all(color: colors.border),
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(4),
+              topRight: Radius.circular(16),
+              bottomLeft: Radius.circular(16),
+              bottomRight: Radius.circular(16),
+            ),
+          ),
+          child: RichReply(
+            message.text,
+            style: TextStyle(fontSize: 13, height: 1.5, color: colors.textMain),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UserBubble extends StatelessWidget {
+  const _UserBubble(this.message);
+  final LashwanaMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final attachment = message.attachment;
+    const radius = BorderRadius.only(
+      topLeft: Radius.circular(16),
+      topRight: Radius.circular(4),
+      bottomLeft: Radius.circular(16),
+      bottomRight: Radius.circular(16),
+    );
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+        ),
+        child: Opacity(
+          opacity: message.pending ? 0.75 : 1,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: const BoxDecoration(
+              color: LashwanaBrand.indigo,
+              borderRadius: radius,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (attachment != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Icon(
+                          Icons.description_outlined,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              attachment.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                            Text(
+                              message.pending ? 'Uploading…' : attachment.meta,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: LashwanaBrand.indigoMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                if (message.text.isNotEmpty) ...[
+                  if (attachment != null) const SizedBox(height: 8),
+                  Text(
+                    message.text,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.45,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Chips extends StatelessWidget {
+  const _Chips({
+    required this.primary,
+    required this.onPrimary,
+    this.secondary = const [],
+    this.onSecondary,
+    this.column = false,
+  });
+
+  final List<String> primary;
+  final ValueChanged<String> onPrimary;
+  final List<String> secondary;
+  final ValueChanged<String>? onSecondary;
+
+  /// Action replies stack, as in the mock; the opening chips wrap.
+  final bool column;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget chip(String label, VoidCallback onTap, {bool soft = true}) =>
+        Material(
+          color: soft ? LashwanaBrand.soft(context) : context.colors.bgCard,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color:
+                  soft
+                      ? LashwanaBrand.softBorder(context)
+                      : context.colors.border,
+            ),
+          ),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color:
+                      soft
+                          ? LashwanaBrand.softInk(context)
+                          : context.colors.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    final chips = [
+      for (final p in primary) chip(p, () => onPrimary(p)),
+      for (final s in secondary)
+        chip(s, () => onSecondary?.call(s), soft: false),
+    ];
+    if (column) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final w in chips)
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: w),
+        ],
+      );
+    }
+    return Wrap(spacing: 8, runSpacing: 8, children: chips);
+  }
+}
+
+class _Typing extends StatelessWidget {
+  const _Typing({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: LashwanaBrand.bubble(context),
+        border: Border.all(color: context.colors.border),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: LashwanaBrand.indigo,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: TextStyle(fontSize: 12, color: context.colors.textMuted),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ErrorNote extends StatelessWidget {
+  const _ErrorNote({required this.message, required this.onDismiss});
+  final String message;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = LashwanaBrand.tone(context, 'danger');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: t.bg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, size: 18, color: t.fg),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(message, style: TextStyle(fontSize: 12, color: t.fg)),
+          ),
+          IconButton(
+            tooltip: 'Dismiss',
+            onPressed: onDismiss,
+            icon: Icon(Icons.close, size: 16, color: t.fg),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({
+    required this.icon,
+    required this.message,
+    this.title,
+    this.action,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String? title;
+  final String message;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return ColoredBox(
+      color: LashwanaBrand.messagesBg(context),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: LashwanaBrand.soft(context),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 30, color: LashwanaBrand.indigo),
+              ),
+              if (title != null) ...[
+                const SizedBox(height: 16),
+                Text(
+                  title!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: colors.textMain,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: colors.textMuted,
+                ),
+              ),
+              if (action != null) ...[
+                const SizedBox(height: 18),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: LashwanaBrand.indigo,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(160, 44),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: onAction,
+                  child: Text(action!),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AttachMenu extends StatelessWidget {
+  const _AttachMenu({required this.controller});
+  final LashwanaController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(IconData icon, String label, VoidCallback onTap) => Expanded(
+      child: Material(
+        color: LashwanaBrand.soft(context),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Column(
+              children: [
+                Icon(icon, color: LashwanaBrand.indigo),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: LashwanaBrand.softInk(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: LashwanaBrand.bubble(context),
+        border: Border.all(color: context.colors.border),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1F111827),
+            blurRadius: 24,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          option(
+            Icons.photo_camera_outlined,
+            'Camera',
+            controller.scanWithCamera,
+          ),
+          const SizedBox(width: 8),
+          option(Icons.folder_outlined, 'Files', controller.pickFile),
+        ],
+      ),
+    );
+  }
+}
+
+class _Composer extends StatelessWidget {
+  const _Composer({
+    required this.controller,
+    required this.focus,
+    required this.busy,
+    required this.onAttach,
+    required this.onSend,
+    required this.bottomInset,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focus;
+  final bool busy;
+  final VoidCallback onAttach;
+  final VoidCallback onSend;
+  final double bottomInset;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: EdgeInsets.fromLTRB(12, 10, 12, bottomInset),
+      decoration: BoxDecoration(
+        color: LashwanaBrand.panel(context),
+        border: Border(top: BorderSide(color: colors.border)),
+      ),
+      child: Row(
+        children: [
+          _CircleButton(
+            icon: Icons.add,
+            label: 'Attach document',
+            background: LashwanaBrand.soft(context),
+            foreground: LashwanaBrand.indigo,
+            onTap: busy ? null : onAttach,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focus,
+              minLines: 1,
+              maxLines: 4,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => onSend(),
+              style: TextStyle(fontSize: 13, color: colors.textMain),
+              decoration: InputDecoration(
+                hintText: 'Ask LashwanaAI anything…',
+                hintStyle: TextStyle(fontSize: 13, color: colors.textMuted),
+                isDense: true,
+                filled: true,
+                fillColor: colors.inputBg,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  borderSide: BorderSide(color: colors.border, width: 1.5),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  borderSide: BorderSide(color: colors.border, width: 1.5),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  borderSide: const BorderSide(
+                    color: LashwanaBrand.indigo,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _CircleButton(
+            icon: Icons.arrow_forward,
+            label: 'Send',
+            background: LashwanaBrand.indigo,
+            foreground: Colors.white,
+            onTap: busy ? null : onSend,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CircleButton extends StatelessWidget {
+  const _CircleButton({
+    required this.icon,
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color background;
+  final Color foreground;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: label,
+    button: true,
+    child: Material(
+      color: onTap == null ? background.withValues(alpha: 0.5) : background,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Icon(icon, size: 20, color: foreground),
+        ),
+      ),
+    ),
+  );
+}

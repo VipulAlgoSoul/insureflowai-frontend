@@ -370,14 +370,56 @@ class _RenewalSheetState extends State<_RenewalSheet> {
   late RenewalRow _r = widget.renewal;
   bool _busy = false;
 
+  /// As on the web page: a move into Lost asks whether to add the customer
+  /// to the agent's CRM for next year. Dismissing the question cancels.
+  Future<bool?> _askAddToCrm() => showDialog<bool>(
+    context: context,
+    builder:
+        (context) => AlertDialog(
+          title: const Text('Marked as Lost'),
+          content: Text(
+            'Add ${_r.clientName} to CRM so you can follow up next year?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('No'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Yes, add to CRM'),
+            ),
+          ],
+        ),
+  );
+
   Future<void> _set(String s) async {
+    var addToCrm = false;
+    if (s == 'lost' && _r.status != 'lost') {
+      final answer = await _askAddToCrm();
+      if (answer == null || !mounted) return;
+      addToCrm = answer;
+    }
     setState(() => _busy = true);
+    StatusResult? result;
     final ok = await runAction(
       context,
-      () => widget.controller.setStatus(_r, s),
-      done: 'Status updated.',
+      () async =>
+          result = await widget.controller.setStatus(
+            _r,
+            s,
+            addToCrm: addToCrm,
+          ),
     );
     if (!mounted) return;
+    final res = result;
+    if (ok && res != null) {
+      showNote(
+        context,
+        res.message.isEmpty ? 'Status updated.' : res.message,
+        error: res.crmFailed,
+      );
+    }
     setState(() {
       _busy = false;
       if (ok) {

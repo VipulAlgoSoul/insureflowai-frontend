@@ -121,7 +121,20 @@ class AppConfig {
   static const String subscriptionPlans = '/subscriptions/plans/';
   static const String subscriptionUsage = '/subscriptions/usage/';
 
+  // LashwanaAI (apps/lashwana_ai): premium-plan assistant.
+  static const String lashwanaAccess = '/lashwana-ai/access/';
+  static const String lashwanaSessions = '/lashwana-ai/sessions/';
+  static String lashwanaSession(String id) => '/lashwana-ai/sessions/$id/';
+  static String lashwanaMessages(String id) =>
+      '/lashwana-ai/sessions/$id/messages/';
+  static String lashwanaDocuments(String id) =>
+      '/lashwana-ai/sessions/$id/documents/';
+
   // --- Timeouts ------------------------------------------------------------
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 20);
+
+  /// An AI turn can run several engine calls and model round trips; reading a
+  /// scanned document runs OCR first.
+  static const Duration aiReceiveTimeout = Duration(seconds: 120);
 }

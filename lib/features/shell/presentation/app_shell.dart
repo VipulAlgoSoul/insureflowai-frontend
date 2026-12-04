@@ -9,6 +9,8 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../calculator/presentation/calculators_hub_screen.dart';
 import '../../home/presentation/home_screen.dart';
 import '../../insuresnap/presentation/insuresnap_screen.dart';
+import '../../lashwana_ai/presentation/lashwana_controller.dart';
+import '../../lashwana_ai/presentation/lashwana_overlay.dart';
 import '../../quotes/presentation/my_quotes_screen.dart';
 import '../../renewals/presentation/renewals_screen.dart';
 
@@ -44,6 +46,17 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+
+  late final LashwanaController _lashwana = context.read<LashwanaController>();
+
+  @override
+  void dispose() {
+    // The shell goes away on sign-out: drop the chat on screen (the server's
+    // cleanup job removes the session). After the frame, not during teardown.
+    final lashwana = _lashwana;
+    WidgetsBinding.instance.addPostFrameCallback((_) => lashwana.reset());
+    super.dispose();
+  }
 
   /// Shown uppercase, as the web nav does (HOME / CALC / ...).
   static const _items = [
@@ -86,7 +99,14 @@ class _AppShellState extends State<AppShell> {
     // a stale index cannot read past the end.
     final index = _index.clamp(0, items.length - 1);
 
-    return Scaffold(
+    final navBottom = math.max(
+      _navMinBottom,
+      MediaQuery.paddingOf(context).bottom,
+    );
+
+    // LashwanaAI (premium) sits over the whole shell; staff, agents and
+    // admins only, as the server allows. Customers never see the button.
+    final scaffold = Scaffold(
       backgroundColor: colors.bgMain,
       // The web nav is `position: fixed` and floats over the page, which the
       // content's 112px bottom padding leaves room for.
@@ -104,7 +124,7 @@ class _AppShellState extends State<AppShell> {
           0,
           _navInset,
           // bottom: max(12px, env(safe-area-inset-bottom))
-          math.max(_navMinBottom, MediaQuery.paddingOf(context).bottom),
+          navBottom,
         ),
         height: _navHeight,
         decoration: BoxDecoration(
@@ -144,6 +164,13 @@ class _AppShellState extends State<AppShell> {
           ),
         ),
       ),
+    );
+
+    if (!user.role.canUseCalculators) return scaffold;
+    return LashwanaOverlay(
+      showButton: items[index].id == 'home',
+      bottomOffset: navBottom + _navHeight,
+      child: scaffold,
     );
   }
 }

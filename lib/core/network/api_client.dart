@@ -109,6 +109,9 @@ class ApiClient {
     // second 401 on the replay falls through to the caller as a real error.
     try {
       final token = await _tokenStore.readAccessToken();
+      // A multipart body is consumed by the first send; replay a fresh copy.
+      final body = options.data;
+      if (body is FormData) options.data = body.clone();
       final replay = await _dio.fetch<dynamic>(
         options
           ..extra['ifa_retried'] = true
@@ -176,8 +179,39 @@ class ApiClient {
     Map<String, dynamic>? query,
   }) => _send(() => _dio.get<dynamic>(path, queryParameters: query));
 
-  Future<Map<String, dynamic>> post(String path, {Object? body}) =>
-      _send(() => _dio.post<dynamic>(path, data: body));
+  /// [receiveTimeout] overrides [AppConfig.receiveTimeout] for calls that do
+  /// real work on the server (an AI turn, reading a document).
+  Future<Map<String, dynamic>> post(
+    String path, {
+    Object? body,
+    Duration? receiveTimeout,
+  }) => _send(
+    () => _dio.post<dynamic>(
+      path,
+      data: body,
+      options:
+          receiveTimeout == null
+              ? null
+              : Options(receiveTimeout: receiveTimeout),
+    ),
+  );
+
+  /// Multipart upload, e.g. a document for LashwanaAI.
+  Future<Map<String, dynamic>> postForm(
+    String path,
+    FormData form, {
+    Duration? receiveTimeout,
+  }) => _send(
+    () => _dio.post<dynamic>(
+      path,
+      data: form,
+      options: Options(
+        contentType: 'multipart/form-data',
+        receiveTimeout: receiveTimeout,
+        sendTimeout: const Duration(seconds: 60),
+      ),
+    ),
+  );
 
   Future<Map<String, dynamic>> patch(String path, {Object? body}) =>
       _send(() => _dio.patch<dynamic>(path, data: body));

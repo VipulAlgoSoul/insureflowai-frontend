@@ -18,6 +18,8 @@ import 'features/subscriptions/data/subscription_repository.dart';
 import 'features/subscriptions/presentation/subscription_controller.dart';
 import 'features/crm/data/crm_repository.dart';
 import 'features/insuresnap/data/insuresnap_repository.dart';
+import 'features/lashwana_ai/data/lashwana_repository.dart';
+import 'features/lashwana_ai/presentation/lashwana_controller.dart';
 import 'features/quotes/data/quotes_repository.dart';
 import 'features/renewals/data/renewals_repository.dart';
 
@@ -49,6 +51,7 @@ class InsureFlowApp extends StatelessWidget {
     final quotesRepository = QuotesRepository(client: apiClient);
     final renewalsRepository = RenewalsRepository(client: apiClient);
     final insuresnapRepository = InsuresnapRepository(client: apiClient);
+    final lashwanaRepository = LashwanaRepository(client: apiClient);
 
     return MultiProvider(
       providers: [
@@ -78,6 +81,10 @@ class InsureFlowApp extends StatelessWidget {
         Provider<QuotesRepository>.value(value: quotesRepository),
         Provider<RenewalsRepository>.value(value: renewalsRepository),
         Provider<InsuresnapRepository>.value(value: insuresnapRepository),
+        // LashwanaAI: app-wide so a minimised chat survives tab changes.
+        ChangeNotifierProvider<LashwanaController>(
+          create: (_) => LashwanaController(repository: lashwanaRepository),
+        ),
       ],
       // Only the theme rebuilds on a toggle; the providers above are outside
       // the consumer so a theme change never re-creates a controller and drops

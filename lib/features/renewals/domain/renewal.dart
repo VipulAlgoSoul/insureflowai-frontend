@@ -101,9 +101,11 @@ Color urgencyColor(String urgency) => switch (urgency) {
   _ => const Color(0xFF64748B),
 };
 
+/// Stored values: `pending` shows as Draft and `renewed` as Active.
 Color renewalStatusColor(String status) => switch (status) {
   'pending' => const Color(0xFFF59E0B),
   'contacted' => const Color(0xFF3B82F6),
+  'approved' => const Color(0xFF7C3AED),
   'renewed' => const Color(0xFF16A34A),
   'lost' => const Color(0xFFDC2626),
   _ => const Color(0xFF64748B),

@@ -68,11 +68,38 @@ class RenewalsController extends PagedListController<RenewalRow> {
     load(silent: true);
   }
 
-  Future<void> setStatus(RenewalRow row, String newStatus) async {
-    final res = await _repo.setStatus(row.id, newStatus);
+  /// Saves the status and returns what the server says about it. A CRM
+  /// failure still saves the Lost: it comes back as [StatusResult.crmFailed].
+  Future<StatusResult> setStatus(
+    RenewalRow row,
+    String newStatus, {
+    bool addToCrm = false,
+  }) async {
+    final res = await _repo.setStatus(row.id, newStatus, addToCrm: addToCrm);
+    final saved = asString(res['status']);
     replaceWhere(
       (r) => r.id == row.id,
-      row.withStatus(newStatus, asString(res['status_label'])),
+      row.withStatus(
+        saved.isEmpty ? newStatus : saved,
+        asString(res['status_label']),
+      ),
+    );
+    return StatusResult(
+      message: asString(res['message']),
+      crmAdded: res['crm_added'] == true,
+      crmFailed: res['crm_failed'] == true,
     );
   }
+}
+
+class StatusResult {
+  const StatusResult({
+    required this.message,
+    required this.crmAdded,
+    required this.crmFailed,
+  });
+
+  final String message;
+  final bool crmAdded;
+  final bool crmFailed;
 }

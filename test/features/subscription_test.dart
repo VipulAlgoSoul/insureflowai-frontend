@@ -1,7 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:insureflowai/core/config/app_config.dart';
+import 'package:insureflowai/features/subscriptions/data/subscription_repository.dart';
+import 'package:insureflowai/features/subscriptions/presentation/subscription_controller.dart';
 import 'package:insureflowai/features/subscriptions/domain/entitlements.dart';
 import 'package:insureflowai/features/subscriptions/domain/subscription.dart';
 import 'package:insureflowai/features/subscriptions/domain/subscription_plan.dart';
+
+import '../helpers/fake_api_client.dart';
 
 void main() {
   group('SubscriptionPlan', () {
@@ -161,4 +166,89 @@ void main() {
       expect(s.renewsOn, isNull);
     });
   });
+
+  group('server plans (admin Subscription plans)', () {
+    test('a renamed plan, its price, limits and features parse', () {
+      final d = PlanDetails.fromJson(
+        _serverPlan('pro', 'Gold', ai: true, quotes: null),
+      );
+      expect(d.plan, SubscriptionPlan.pro);
+      expect(d.name, 'Gold');
+      expect(d.priceLabel, '₹499 / month');
+      expect(d.limits['quotes_saved'], isNull); // unlimited
+      expect(d.features['lashwana_ai'], isTrue);
+      expect(d.featureLabels['ocr_scan'], 'Document OCR');
+    });
+
+    test('current subscription carries the admin name and limits', () async {
+      final api = FakeApiClient({
+        'GET ${AppConfig.subscriptionCurrent}':
+            (_, __) => {
+              'subscription': {
+                ..._serverPlan('pro', 'Gold', ai: true, quotes: 200),
+                'status': 'active',
+                'usage': {
+                  'month': '2026-12',
+                  'ai_chats': 3,
+                  'whatsapp_reminders': 0,
+                  'quotes_saved': 1,
+                },
+              },
+            },
+        'GET ${AppConfig.subscriptionUsage}':
+            (_, __) => {
+              'usage': {
+                'month': '2026-12',
+                'ai_chats': 3,
+                'whatsapp_reminders': 0,
+                'quotes_saved': 1,
+              },
+            },
+        'GET ${AppConfig.subscriptionPlans}':
+            (_, __) => {
+              'plans': [
+                _serverPlan('basic', 'Basic'),
+                _serverPlan('pro', 'Gold', ai: true, quotes: 200),
+                _serverPlan('advanced', 'Premium', ai: true, quotes: null),
+              ],
+            },
+      });
+      final c = SubscriptionController(
+        repository: SubscriptionRepository(client: api),
+      );
+      await c.load(planFromProfile: SubscriptionPlan.pro);
+      expect(c.subscription.name, 'Gold');
+      expect(c.limitFor('quotes_saved'), 200);
+      expect(c.usage!.aiChats, 3);
+      expect(c.plans.map((p) => p.name), ['Basic', 'Gold', 'Premium']);
+    });
+  });
 }
+
+// The admin's Subscription plans, as /api/v1/subscriptions/ returns them
+// (apps/users/api/views_subscriptions.py).
+Map<String, dynamic> _serverPlan(
+  String code,
+  String name, {
+  bool ai = false,
+  int? quotes = 10,
+}) => {
+  'plan': code,
+  'name': name,
+  'tagline': '',
+  'price_label': code == 'pro' ? '₹499 / month' : '',
+  'included': ['Everything in Basic'],
+  'limits': {'quotes_saved': quotes, 'ai_chats': 0, 'whatsapp_reminders': 5},
+  'features': {
+    'lashwana_ai': ai,
+    'ocr_scan': ai,
+    'whatsapp_bot': ai,
+    'modern_pdf': ai,
+  },
+  'feature_labels': {
+    'lashwana_ai': 'LashwanaAI assistant',
+    'ocr_scan': 'Document OCR',
+    'whatsapp_bot': 'WhatsApp quoting bot',
+    'modern_pdf': 'Modern quote PDF',
+  },
+};

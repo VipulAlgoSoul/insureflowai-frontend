@@ -48,8 +48,22 @@ class FakeApiClient implements ApiClient {
   }) => _answer('GET', path, query, null);
 
   @override
-  Future<Map<String, dynamic>> post(String path, {Object? body}) =>
-      _answer('POST', path, null, body);
+  Future<Map<String, dynamic>> post(
+    String path, {
+    Object? body,
+    Duration? receiveTimeout,
+  }) => _answer('POST', path, null, body);
+
+  /// Recorded with the form's text fields and file names as the body.
+  @override
+  Future<Map<String, dynamic>> postForm(
+    String path,
+    FormData form, {
+    Duration? receiveTimeout,
+  }) => _answer('POST', path, null, {
+    for (final f in form.fields) f.key: f.value,
+    for (final f in form.files) f.key: f.value.filename,
+  });
 
   @override
   Future<Map<String, dynamic>> patch(String path, {Object? body}) =>
