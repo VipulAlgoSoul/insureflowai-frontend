@@ -1,8 +1,8 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/ocr/device_document_reader.dart';
+import '../../../core/ocr/document_picker.dart';
 import '../data/lashwana_repository.dart';
 import '../domain/lashwana_models.dart';
 
@@ -12,25 +12,32 @@ enum LashwanaView { closed, open, minimised }
 
 /// The LashwanaAI chat, app-wide, so minimising and switching tabs keeps it.
 ///
-/// The conversation lives on the server (apps/lashwana_ai); this holds the
-/// copy on screen. Closing the chat deletes it there too: it can hold text
-/// read from a customer's documents.
+/// The conversation lives only here, in memory: it can hold text read from a
+/// customer's documents, so the server keeps no copy (data protection). Each
+/// call sends the server's signed conversation token back and keeps the new
+/// one. Closing the chat, signing out or quitting the app forgets it.
+///
+/// Documents are read on this phone ([DocumentReader]); only their text, or
+/// small page images when the text could not be read, is sent for analysis.
 class LashwanaController extends ChangeNotifier {
   LashwanaController({
     required LashwanaRepository repository,
-    ImagePicker? imagePicker,
+    DocumentReader? reader,
+    DocumentPicker? picker,
   }) : _repo = repository,
-       _imagePicker = imagePicker ?? ImagePicker();
+       _reader = reader ?? const DeviceDocumentReader(),
+       _picker = picker ?? DocumentPicker();
 
   final LashwanaRepository _repo;
-  final ImagePicker _imagePicker;
+  final DocumentReader _reader;
+  final DocumentPicker _picker;
 
-  static const maxUploadBytes = 10 * 1024 * 1024;
-  static const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+  /// Pages read from one PDF for the chat.
+  static const maxPages = 6;
 
   LashwanaView _view = LashwanaView.closed;
   LashwanaAccess? _access;
-  String? _sessionId;
+  String? _conversation;
   int? _ownerId;
   final List<LashwanaMessage> _messages = [];
   bool _starting = false;
@@ -38,6 +45,7 @@ class LashwanaController extends ChangeNotifier {
   String _busyLabel = '';
   bool _attachOpen = false;
   String? _error;
+  PasswordRequest? _passwordRequest;
 
   LashwanaView get view => _view;
   LashwanaAccess? get access => _access;
@@ -47,6 +55,10 @@ class LashwanaController extends ChangeNotifier {
   String get busyLabel => _busyLabel;
   bool get attachOpen => _attachOpen;
   String? get error => _error;
+
+  /// Set while a locked PDF waits for its password; the panel asks for it
+  /// and calls [submitPassword] or [cancelPassword].
+  PasswordRequest? get passwordRequest => _passwordRequest;
   bool get hasConversation => _messages.any((m) => m.isUser);
 
   /// The quick replies of the latest assistant message, while it is the last.
@@ -69,15 +81,15 @@ class LashwanaController extends ChangeNotifier {
     return _busy ? 'Working on it…' : 'Tap to continue chatting';
   }
 
-  /// Opens (or restores) the chat for [userId], starting a session the first
-  /// time. A different user than the last one starts clean.
+  /// Opens (or restores) the chat for [userId], starting one the first time.
+  /// A different user than the last one starts clean.
   Future<void> open({required int userId}) async {
     if (_ownerId != null && _ownerId != userId) _resetLocal();
     _ownerId = userId;
     _view = LashwanaView.open;
     _error = null;
     notifyListeners();
-    if (_sessionId == null) await _start();
+    if (_conversation == null) await _start();
   }
 
   void minimise() {
@@ -86,22 +98,14 @@ class LashwanaController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Ends the chat: deleted on the server, cleared here.
+  /// Ends the chat. It only ever lived here, so forgetting it deletes it.
   Future<void> close() async {
-    final id = _sessionId;
     _resetLocal();
     _view = LashwanaView.closed;
     notifyListeners();
-    if (id != null) {
-      try {
-        await _repo.deleteSession(id);
-      } on ApiException {
-        // Old sessions are also removed by the server's cleanup job.
-      }
-    }
   }
 
-  /// Sign-out: forget everything without a network call.
+  /// Sign-out: forget everything.
   void reset() {
     _resetLocal();
     _ownerId = null;
@@ -128,11 +132,11 @@ class LashwanaController extends ChangeNotifier {
     try {
       _access = await _repo.access();
       if (_access!.allowed) {
-        final session = await _repo.startSession();
-        _sessionId = session.id;
+        final turn = await _repo.start();
+        _conversation = turn.conversation;
         _messages
           ..clear()
-          ..addAll(session.messages);
+          ..addAll(turn.messages);
       }
     } on ApiException catch (e) {
       _error = e.message;
@@ -144,105 +148,117 @@ class LashwanaController extends ChangeNotifier {
 
   Future<void> send(String text) async {
     final trimmed = text.trim();
-    final id = _sessionId;
-    if (trimmed.isEmpty || id == null || _busy) return;
+    final conversation = _conversation;
+    if (trimmed.isEmpty || conversation == null || _busy) return;
     final local = LashwanaMessage.local(text: trimmed);
-    await _run(local, 'Thinking…', () => _repo.sendText(id, trimmed));
+    await _run(local, 'Thinking…', () => _repo.sendText(conversation, trimmed));
+  }
+
+  /// A filled quote form. The server shows the agent's own summary line, so
+  /// nothing is added locally until it answers.
+  Future<void> submitForm(String product, Map<String, Object?> values) async {
+    final conversation = _conversation;
+    if (conversation == null || _busy) return;
+    await _run(
+      null,
+      'Calculating…',
+      () => _repo.sendForm(conversation, product, values),
+    );
   }
 
   /// Camera photo of a document.
-  Future<void> scanWithCamera() async {
-    _attachOpen = false;
-    notifyListeners();
-    final XFile? shot;
-    try {
-      shot = await _imagePicker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 85,
-        maxWidth: 2400,
-        maxHeight: 2400,
-      );
-    } catch (_) {
-      _setError('The camera could not be opened. Check the camera permission.');
-      return;
-    }
-    if (shot == null) return;
-    final bytes = kIsWeb ? await shot.readAsBytes() : null;
-    final size = await shot.length();
-    await _upload(
-      PickedDocument(
-        name: shot.name.isEmpty ? 'scan.jpg' : shot.name,
-        path: kIsWeb ? null : shot.path,
-        bytes: bytes,
-        size: size,
-      ),
-    );
-  }
+  Future<void> scanWithCamera() => _pick(_picker.camera);
 
   /// A PDF or image from the device.
-  Future<void> pickFile() async {
+  Future<void> pickFile() => _pick(_picker.file);
+
+  Future<void> _pick(Future<PickedDocument?> Function() pick) async {
     _attachOpen = false;
     notifyListeners();
-    final FilePickerResult? result;
+    final PickedDocument? doc;
     try {
-      result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: allowedExtensions,
-        withData: kIsWeb,
-      );
-    } catch (_) {
-      _setError('Files could not be opened on this device.');
+      doc = await pick();
+    } on DocumentReadError catch (e) {
+      _setError(e.message);
       return;
     }
-    final file = result?.files.singleOrNull;
-    if (file == null) return;
-    await _upload(
-      PickedDocument(
-        name: file.name,
-        path: kIsWeb ? null : file.path,
-        bytes: kIsWeb ? file.bytes : null,
-        size: file.size,
-      ),
-    );
+    if (doc != null) await _upload(doc);
   }
 
-  Future<void> _upload(PickedDocument doc) async {
-    final id = _sessionId;
-    if (id == null || _busy) return;
-    if (doc.size > maxUploadBytes) {
-      _setError('That file is over 10 MB. Try a smaller PDF or photo.');
-      return;
-    }
-    if (doc.path == null && doc.bytes == null) {
-      _setError('That file could not be read.');
+  Future<void> _upload(PickedDocument doc, {String? password}) async {
+    final conversation = _conversation;
+    if (conversation == null || _busy) return;
+    if (DocumentPicker.problemWith(doc) case final problem?) {
+      _setError(problem);
       return;
     }
     final local = LashwanaMessage.local(
       text: '',
       attachment: LashwanaAttachment(name: doc.name),
     );
-    await _run(
-      local,
-      'Reading your document…',
-      () => _repo.uploadDocument(id, doc),
-    );
+    await _run(local, 'Reading it on this phone…', () async {
+      final DeviceReading reading;
+      try {
+        reading = await _reader.read(
+          doc,
+          password: password,
+          maxPages: maxPages,
+          imagesIfUnread: true,
+        );
+      } on DocumentPasswordRequired catch (e) {
+        _passwordRequest = PasswordRequest(doc, e);
+        return null;
+      } on DocumentReadError catch (e) {
+        throw ApiException(message: e.message, kind: ApiErrorKind.validation);
+      }
+      if (!reading.hasUsefulText && reading.pageImages.isEmpty) {
+        throw const ApiException(
+          message:
+              'Not enough text could be read from this document. '
+              'Try a clearer photo or the PDF.',
+          kind: ApiErrorKind.validation,
+        );
+      }
+      _busyLabel = 'Working out what it is…';
+      notifyListeners();
+      return _repo.sendDocument(conversation, doc: doc, reading: reading);
+    });
   }
 
-  /// Shows [local] at once, then swaps it for the server's messages.
+  /// Reads the locked PDF again with [password].
+  Future<void> submitPassword(String password) async {
+    final request = _passwordRequest;
+    if (request == null) return;
+    _passwordRequest = null;
+    notifyListeners();
+    await _upload(request.document, password: password);
+  }
+
+  void cancelPassword() {
+    _passwordRequest = null;
+    notifyListeners();
+  }
+
+  /// Shows [local] at once, then swaps it for the server's messages. A
+  /// [call] that returns null (a PDF waiting for its password) just removes
+  /// [local].
   Future<void> _run(
-    LashwanaMessage local,
+    LashwanaMessage? local,
     String label,
-    Future<List<LashwanaMessage>> Function() call,
+    Future<LashwanaTurn?> Function() call,
   ) async {
-    _messages.add(local);
+    if (local != null) _messages.add(local);
     _busy = true;
     _busyLabel = label;
     _error = null;
     notifyListeners();
     try {
-      final fresh = await call();
+      final turn = await call();
       _messages.remove(local);
-      _messages.addAll(fresh);
+      if (turn != null) {
+        _conversation = turn.conversation;
+        _messages.addAll(turn.messages);
+      }
     } on ApiException catch (e) {
       _messages.remove(local);
       _error = e.message;
@@ -254,11 +270,14 @@ class LashwanaController extends ChangeNotifier {
           // Keep the error already shown.
         }
       }
-      if (e.kind == ApiErrorKind.notFound) {
-        // The server's cleanup removed this chat; start a fresh one.
-        _sessionId = null;
+      if (e.statusCode == 409) {
+        // The conversation expired (or the server's key changed): start a
+        // fresh one, keeping the message that explains why.
+        final message = e.message;
+        _conversation = null;
         _messages.clear();
         await _start();
+        _error = message;
       }
     } finally {
       _busy = false;
@@ -272,7 +291,8 @@ class LashwanaController extends ChangeNotifier {
   }
 
   void _resetLocal() {
-    _sessionId = null;
+    _conversation = null;
+    _passwordRequest = null;
     _messages.clear();
     _access = null;
     _busy = false;
@@ -280,4 +300,11 @@ class LashwanaController extends ChangeNotifier {
     _attachOpen = false;
     _error = null;
   }
+}
+
+/// A locked PDF waiting for its password.
+class PasswordRequest {
+  const PasswordRequest(this.document, this.reason);
+  final PickedDocument document;
+  final DocumentPasswordRequired reason;
 }

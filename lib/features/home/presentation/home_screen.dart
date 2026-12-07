@@ -18,6 +18,7 @@ import 'widgets/search_field.dart';
 import 'widgets/tools_grid.dart';
 import 'widgets/whatsapp_hub.dart';
 import '../../crm/presentation/crm_screen.dart';
+import '../../ocr/presentation/ocr_scan_screen.dart';
 import '../../insuresnap/presentation/insuresnap_screen.dart';
 import '../../quotes/presentation/my_quotes_screen.dart';
 import '../../renewals/presentation/renewals_screen.dart';
@@ -152,6 +153,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _push(const InsuresnapScreen());
       case 'crm':
         _push(const CrmScreen());
+      case 'ocr_scan':
+        _push(const OcrScanScreen());
       case 'calculators':
         Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const CalculatorsHubScreen()),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/ocr/pdf_password_dialog.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../subscriptions/presentation/subscription_screen.dart';
 import '../domain/lashwana_models.dart';
@@ -20,6 +21,7 @@ class LashwanaChatPanel extends StatefulWidget {
 class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
   final _input = TextEditingController();
   final _focus = FocusNode();
+  bool _askingPassword = false;
 
   @override
   void dispose() {
@@ -35,11 +37,33 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
     c.send(value);
   }
 
+  /// A locked PDF: ask for its password once the frame is built.
+  void _maybeAskPassword(LashwanaController c) {
+    final request = c.passwordRequest;
+    if (request == null || _askingPassword) return;
+    _askingPassword = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final password = await askPdfPassword(
+        context,
+        fileName: request.document.name,
+        message: request.reason.message,
+      );
+      _askingPassword = false;
+      if (!mounted) return;
+      if (password == null || password.isEmpty) {
+        c.cancelPassword();
+      } else {
+        await c.submitPassword(password);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.watch<LashwanaController>();
     final colors = context.colors;
     final media = MediaQuery.of(context);
+    _maybeAskPassword(c);
 
     return Material(
       color: Colors.transparent,
@@ -238,8 +262,9 @@ class _Header extends StatelessWidget {
           (ctx) => AlertDialog(
             title: const Text('End this chat?'),
             content: const Text(
-              'The conversation and any document details read in it are deleted. '
-              'Saved quotes stay in My Quotes.',
+              'The conversation and any document details read in it are kept '
+              'only on this phone, and are deleted now. Saved quotes stay in '
+              'My Quotes.',
             ),
             actions: [
               TextButton(
@@ -269,13 +294,23 @@ class _Messages extends StatelessWidget {
     final messages = c.messages;
     for (var i = 0; i < messages.length; i++) {
       final m = messages[i];
-      items.add(m.isUser ? _UserBubble(m) : _AssistantBubble(m));
+      items.add(
+        KeyedSubtree(
+          key: ObjectKey(m),
+          child: m.isUser ? _UserBubble(m) : _AssistantBubble(m),
+        ),
+      );
       for (final card in m.cards) {
         items.add(
           FractionallySizedBox(
+            key: ObjectKey(card),
             alignment: Alignment.centerLeft,
             widthFactor: 0.9,
-            child: LashwanaCardView(card: card, onSend: onSend),
+            child: LashwanaCardView(
+              card: card,
+              onSend: onSend,
+              onSubmitForm: c.submitForm,
+            ),
           ),
         );
       }
@@ -304,12 +339,26 @@ class _Messages extends StatelessWidget {
     // Reversed, so the newest stays in view as the list grows.
     return ColoredBox(
       color: LashwanaBrand.messagesBg(context),
-      child: ListView.separated(
+      // Messages and cards are keyed, so as the list grows each keeps its
+      // state (a half-filled or sent form) instead of taking its new index's.
+      child: ListView.builder(
         reverse: true,
         padding: const EdgeInsets.all(16),
         itemCount: items.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
-        itemBuilder: (_, i) => items[items.length - 1 - i],
+        findChildIndexCallback: (key) {
+          final at = items.indexWhere((w) => w.key == key);
+          return at < 0 ? null : items.length - 1 - at;
+        },
+        itemBuilder: (_, i) {
+          final item = items[items.length - 1 - i];
+          return KeyedSubtree(
+            key: item.key,
+            child: Padding(
+              padding: EdgeInsets.only(top: i == items.length - 1 ? 0 : 12),
+              child: item,
+            ),
+          );
+        },
       ),
     );
   }

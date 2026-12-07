@@ -10,15 +10,24 @@ import '../../../quotes/presentation/quote_detail_screen.dart';
 import '../../../quotes/presentation/quotes_controller.dart';
 import '../../domain/lashwana_models.dart';
 import 'lashwana_brand.dart';
+import 'lashwana_quote_form.dart';
 
 /// One card under an assistant message. [onSend] puts a message in the
 /// composer's place ("Save as quote"), so a card action is an ordinary turn
 /// the model sees.
 class LashwanaCardView extends StatelessWidget {
-  const LashwanaCardView({super.key, required this.card, required this.onSend});
+  const LashwanaCardView({
+    super.key,
+    required this.card,
+    required this.onSend,
+    this.onSubmitForm,
+  });
 
   final LashwanaCard card;
   final ValueChanged<String> onSend;
+
+  /// Sends a filled quote form; null where forms cannot be sent.
+  final FormSubmit? onSubmitForm;
 
   @override
   Widget build(BuildContext context) => switch (card) {
@@ -26,6 +35,12 @@ class LashwanaCardView extends StatelessWidget {
     PremiumCard c => _PremiumCardView(c, onSend: onSend),
     QuoteSavedCard c => _QuoteSavedView(c),
     RenewalsCard c => _RenewalsView(c, onSend: onSend),
+    QuoteFormCard c => LashwanaQuoteForm(
+      key: ObjectKey(c),
+      card: c,
+      onSubmit: onSubmitForm,
+      onChat: onSend,
+    ),
   };
 }
 
@@ -222,8 +237,10 @@ class _PremiumCardView extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.directions_car_outlined,
+              Icon(
+                card.group == 'health'
+                    ? Icons.health_and_safety_outlined
+                    : Icons.directions_car_outlined,
                 size: 18,
                 color: LashwanaBrand.indigo,
               ),
@@ -323,16 +340,16 @@ class _QuoteSavedView extends StatelessWidget {
                 .join();
     final row = QuoteRow(
       pk: card.quoteId,
-      kind: 'car',
+      kind: card.kind,
       name: name,
       mobile: card.mobile,
-      product: 'Private Car',
+      product: card.product,
       premium: card.totalPremium,
       premiumPeriod: '',
       status: 'saved',
       createdAt: DateTime.now(),
       initials: initials,
-      iconKind: 'car',
+      iconKind: card.iconKind,
       agentName: '',
     );
     Navigator.of(context).push(

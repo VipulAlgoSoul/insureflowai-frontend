@@ -121,20 +121,20 @@ class AppConfig {
   static const String subscriptionPlans = '/subscriptions/plans/';
   static const String subscriptionUsage = '/subscriptions/usage/';
 
-  // LashwanaAI (apps/lashwana_ai): premium-plan assistant.
+  // LashwanaAI (apps/lashwana_ai): premium-plan assistant. Stateless on the
+  // server: the app holds the chat and sends it back as a signed token.
   static const String lashwanaAccess = '/lashwana-ai/access/';
-  static const String lashwanaSessions = '/lashwana-ai/sessions/';
-  static String lashwanaSession(String id) => '/lashwana-ai/sessions/$id/';
-  static String lashwanaMessages(String id) =>
-      '/lashwana-ai/sessions/$id/messages/';
-  static String lashwanaDocuments(String id) =>
-      '/lashwana-ai/sessions/$id/documents/';
+  static const String lashwanaStart = '/lashwana-ai/conversations/';
+  static const String lashwanaMessages = '/lashwana-ai/messages/';
+  static const String lashwanaDocuments = '/lashwana-ai/documents/';
+
+  // OCR (apps/ocr): documents are read on the phone; this only says who may.
+  static const String ocrAccess = '/ocr/access/';
 
   // --- Timeouts ------------------------------------------------------------
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 20);
 
-  /// An AI turn can run several engine calls and model round trips; reading a
-  /// scanned document runs OCR first.
+  /// An AI turn can run several engine calls and model round trips.
   static const Duration aiReceiveTimeout = Duration(seconds: 120);
 }
