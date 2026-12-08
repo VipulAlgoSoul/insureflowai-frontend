@@ -144,6 +144,21 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
         onAction: c.retryStart,
       );
     }
+    if (!access.allowed && access.reason == 'allowance_used_up') {
+      // Plan includes LashwanaAI, but this month's tokens are used up.
+      return _Notice(
+        icon: Icons.data_usage_rounded,
+        title: "This month's allowance is used up",
+        message: access.message,
+        action: 'See plans',
+        onAction:
+            () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const SubscriptionScreen(),
+              ),
+            ),
+      );
+    }
     if (!access.allowed) {
       return access.upgradeRequired
           ? _Notice(

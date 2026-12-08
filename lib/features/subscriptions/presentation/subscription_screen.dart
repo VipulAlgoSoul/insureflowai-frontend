@@ -13,11 +13,11 @@ import 'subscription_controller.dart';
 
 /// Shows the user's current plan and what each plan includes.
 ///
-/// Scope note: this reads state, it does not sell. There is no checkout,
-/// no price and no plan-change call, because the backend has no billing
-/// endpoints yet - the plan is a field on the user row that an admin sets.
-/// Tomorrow's work is to make [SubscriptionRepository.useRemoteEndpoints]
-/// true and add the upgrade action; the layout here already has the slot.
+/// Scope note: this reads state, it does not sell. Plans are bought on the
+/// website (backend apps/billing, Razorpay). Google Play and the App Store
+/// require their own billing for in-app purchases of features, so the app
+/// deliberately has no checkout and no link or wording pointing to the
+/// website's payment page. It shows the plan, its status and dates.
 class SubscriptionScreen extends StatefulWidget {
   const SubscriptionScreen({super.key});
 
@@ -146,6 +146,14 @@ class _CurrentPlanCard extends StatelessWidget {
               icon: Icons.event_outlined,
               label: 'Renews on',
               value: _formatDate(subscription.renewsOn!),
+            ),
+          ],
+          if (subscription.endsOn != null) ...[
+            const SizedBox(height: 14),
+            _InfoRow(
+              icon: Icons.event_busy_outlined,
+              label: 'Ends on',
+              value: _formatDate(subscription.endsOn!),
             ),
           ],
           if (subscription.priceLabel?.isNotEmpty ?? false) ...[
@@ -527,7 +535,11 @@ class _AdminPlanCard extends StatelessWidget {
           // The server-checked features, from the admin's checkboxes.
           for (final e in d.features.entries)
             e.value
-                ? line(Icons.check, colors.success, d.featureLabels[e.key] ?? e.key)
+                ? line(
+                  Icons.check,
+                  colors.success,
+                  d.featureLabels[e.key] ?? e.key,
+                )
                 : line(
                   Icons.close,
                   colors.textMuted,

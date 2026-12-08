@@ -8,6 +8,10 @@ import '../../../core/theme/theme_controller.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../home/presentation/dashboard_controller.dart';
+import '../../notifications/presentation/notifications_controller.dart';
+import '../../notifications/presentation/notifications_screen.dart';
+import '../../subscriptions/domain/usage_allowance.dart';
+import '../../subscriptions/presentation/subscription_controller.dart';
 import '../../subscriptions/presentation/subscription_screen.dart';
 
 /// The web's phone top bar (`.mobile-top-bar` in `base/base.html`): the
@@ -16,6 +20,7 @@ import '../../subscriptions/presentation/subscription_screen.dart';
 class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
   const AppTopBar({super.key, this.onNotifications});
 
+  /// Defaults to opening [NotificationsScreen].
   final VoidCallback? onNotifications;
 
   static const height = 80.0;
@@ -38,15 +43,7 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
       actions: [
         const _ThemeButton(),
         const SizedBox(width: 4),
-        _RoundButton(
-          tooltip: 'Notifications',
-          onTap: onNotifications,
-          child: Icon(
-            Icons.notifications_none_rounded,
-            size: 20,
-            color: colors.textMuted,
-          ),
-        ),
+        _NotificationsBell(onTap: onNotifications),
         const SizedBox(width: 4),
         if (user != null) _AccountMenu(user: user),
         const SizedBox(width: 16),
@@ -158,6 +155,57 @@ class _RoundButton extends StatelessWidget {
   }
 }
 
+/// The bell, with the unread count from [NotificationsController] (polled
+/// while signed in).
+class _NotificationsBell extends StatefulWidget {
+  const _NotificationsBell({this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  State<_NotificationsBell> createState() => _NotificationsBellState();
+}
+
+class _NotificationsBellState extends State<_NotificationsBell> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<NotificationsController>().start();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final unread = context.select<NotificationsController, int>(
+      (c) => c.unreadCount,
+    );
+    return _RoundButton(
+      tooltip: unread > 0 ? 'Notifications ($unread unread)' : 'Notifications',
+      onTap:
+          widget.onTap ??
+          () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const NotificationsScreen(),
+            ),
+          ),
+      child: Badge(
+        isLabelVisible: unread > 0,
+        backgroundColor: colors.danger,
+        label: Text(unread > 9 ? '9+' : '$unread'),
+        child: Icon(
+          unread > 0
+              ? Icons.notifications_active_outlined
+              : Icons.notifications_none_rounded,
+          size: 20,
+          color: unread > 0 ? colors.textMain : colors.textMuted,
+        ),
+      ),
+    );
+  }
+}
+
 /// `#themeToggleMob`: a dark ring around an indigo moon (a sun while dark).
 class _ThemeButton extends StatelessWidget {
   const _ThemeButton();
@@ -196,6 +244,11 @@ class _AccountMenu extends StatelessWidget {
 
     return PopupMenuButton<String>(
       tooltip: 'Account',
+      // The month's figures, fresh each time the menu opens.
+      onOpened: () {
+        context.read<SubscriptionController>().refreshUsage();
+        context.read<NotificationsController>().refreshCount();
+      },
       color: colors.bgCard,
       offset: const Offset(0, 52),
       shape: RoundedRectangleBorder(
@@ -214,6 +267,8 @@ class _AccountMenu extends StatelessWidget {
             // so the next user never briefly sees the previous one's numbers.
             if (context.mounted) {
               context.read<DashboardController>().reset();
+              context.read<SubscriptionController>().reset();
+              context.read<NotificationsController>().reset();
             }
         }
       },
@@ -248,6 +303,12 @@ class _AccountMenu extends StatelessWidget {
                   ],
                 ],
               ),
+            ),
+            const PopupMenuDivider(),
+            const PopupMenuItem<String>(
+              enabled: false,
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: _UsageSummary(),
             ),
             const PopupMenuDivider(),
             PopupMenuItem<String>(
@@ -308,6 +369,210 @@ class _AccountMenu extends StatelessWidget {
             fontWeight: FontWeight.w700,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// "This month" in the profile menu: LashwanaAI tokens, documents and quotes
+/// against the plan's allowance (from `GET /subscriptions/usage/`). The
+/// server blocks LashwanaAI when tokens or documents run out; this only shows
+/// it.
+class _UsageSummary extends StatelessWidget {
+  const _UsageSummary();
+
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final allowance = context.watch<SubscriptionController>().usage?.allowance;
+    final reset = allowance?.resetsOn;
+
+    final rows = <Widget>[];
+    if (allowance == null) {
+      rows.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            'Loading usage...',
+            style: TextStyle(color: colors.textMuted, fontSize: 12),
+          ),
+        ),
+      );
+    } else {
+      final tokens = allowance.tokens;
+      if (tokens != null) {
+        rows.add(
+          _UsageRow(
+            icon: Icons.auto_awesome_outlined,
+            label: 'LashwanaAI',
+            item: tokens,
+            detail: _tokenDetail(allowance),
+          ),
+        );
+      }
+      if (allowance.documents != null) {
+        rows.add(
+          _UsageRow(
+            icon: Icons.description_outlined,
+            label: 'Documents',
+            item: allowance.documents!,
+          ),
+        );
+      }
+      if (allowance.quotes != null) {
+        rows.add(
+          _UsageRow(
+            icon: Icons.request_quote_outlined,
+            label: 'Quotes',
+            item: allowance.quotes!,
+          ),
+        );
+      }
+    }
+
+    return SizedBox(
+      width: 240,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'This month',
+                style: TextStyle(
+                  color: colors.textMain,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              if (reset != null)
+                Text(
+                  'Resets ${reset.day} ${_months[reset.month - 1]}',
+                  style: TextStyle(color: colors.textMuted, fontSize: 11),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ...rows,
+          const SizedBox(height: 4),
+        ],
+      ),
+    );
+  }
+
+  static String? _tokenDetail(UsageAllowance a) {
+    String part(String name, AllowanceItem? i) =>
+        i == null
+            ? ''
+            : i.unlimited
+            ? '$name ${compactCount(i.used)}'
+            : '$name ${compactCount(i.used)}/${compactCount(i.allowed!)}';
+    final text = [
+      part('In', a.inputTokens),
+      part('Out', a.outputTokens),
+    ].where((p) => p.isNotEmpty).join(' · ');
+    return text.isEmpty ? null : '$text tokens';
+  }
+}
+
+class _UsageRow extends StatelessWidget {
+  const _UsageRow({
+    required this.icon,
+    required this.label,
+    required this.item,
+    this.detail,
+  });
+
+  final IconData icon;
+  final String label;
+  final AllowanceItem item;
+
+  /// Shown under the bar instead of "used of allowed".
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final color = switch (item.state) {
+      AllowanceState.exhausted => colors.danger,
+      AllowanceState.warning => colors.warning,
+      _ => colors.success,
+    };
+    final String right;
+    final String below;
+    if (item.unlimited) {
+      right = 'Unlimited';
+      below = detail ?? '${compactCount(item.used)} used';
+    } else if (item.state == AllowanceState.exhausted) {
+      right = 'Used up';
+      below =
+          detail ??
+          '${compactCount(item.used)} of ${compactCount(item.allowed!)}';
+    } else {
+      right = '${item.percent}%';
+      below =
+          detail ??
+          '${compactCount(item.used)} of ${compactCount(item.allowed!)}';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 15, color: colors.textSecondary),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(color: colors.textMain, fontSize: 12.5),
+              ),
+              const Spacer(),
+              Text(
+                right,
+                style: TextStyle(
+                  color: item.unlimited ? colors.textMuted : color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          if (!item.unlimited) ...[
+            const SizedBox(height: 5),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: (item.percent ?? 0) / 100,
+                minHeight: 5,
+                color: color,
+                backgroundColor: colors.border,
+              ),
+            ),
+          ],
+          const SizedBox(height: 3),
+          Text(
+            below,
+            style: TextStyle(color: colors.textMuted, fontSize: 10.5),
+          ),
+        ],
       ),
     );
   }

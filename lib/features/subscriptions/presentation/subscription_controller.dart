@@ -77,6 +77,26 @@ class SubscriptionController extends ChangeNotifier {
     }
   }
 
+  bool _refreshingUsage = false;
+
+  /// Only the month's usage and allowance: cheap enough to call each time the
+  /// profile menu opens. Errors keep the last known figures.
+  Future<void> refreshUsage() async {
+    if (_refreshingUsage) return;
+    _refreshingUsage = true;
+    try {
+      final usage = await _repository.fetchUsage();
+      if (usage != null) {
+        _usage = usage;
+        notifyListeners();
+      }
+    } on ApiException {
+      // Keep what we had; the menu shows it.
+    } finally {
+      _refreshingUsage = false;
+    }
+  }
+
   void reset() {
     _subscription = Subscription.fromPlan(SubscriptionPlan.basic);
     _usage = null;

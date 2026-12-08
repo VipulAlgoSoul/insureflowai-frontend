@@ -128,6 +128,11 @@ class AppConfig {
   static const String lashwanaMessages = '/lashwana-ai/messages/';
   static const String lashwanaDocuments = '/lashwana-ai/documents/';
 
+  // Notifications (apps/notifications/api): plan usage warnings and others.
+  static const String notifications = '/notifications/';
+  static String notificationRead(int id) => '/notifications/$id/read/';
+  static const String notificationsReadAll = '/notifications/read-all/';
+
   // OCR (apps/ocr): documents are read on the phone; this only says who may.
   static const String ocrAccess = '/ocr/access/';
 

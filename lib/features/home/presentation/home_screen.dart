@@ -187,9 +187,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: colors.bgMain,
-      appBar: AppTopBar(
-        onNotifications: () => _openPlaceholder('Notifications'),
-      ),
+      appBar: const AppTopBar(),
       body: RefreshIndicator(
         onRefresh: _refresh,
         color: colors.primary,

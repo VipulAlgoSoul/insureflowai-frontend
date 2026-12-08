@@ -1,4 +1,5 @@
 import 'subscription_plan.dart';
+import 'usage_allowance.dart';
 
 /// A user's subscription state.
 ///
@@ -12,6 +13,7 @@ class Subscription {
     this.status = SubscriptionStatus.active,
     this.startedOn,
     this.renewsOn,
+    this.endsOn,
     this.priceLabel,
     this.usage,
     this.details,
@@ -21,6 +23,10 @@ class Subscription {
   final SubscriptionStatus status;
   final DateTime? startedOn;
   final DateTime? renewsOn;
+
+  /// When a paid plan stops: set when it will not renew (cancelled, or the
+  /// renewal payment failed). Null while it renews.
+  final DateTime? endsOn;
 
   /// Pre-formatted by the server when it arrives: currency and billing period
   /// are a pricing concern, not something the client should assemble.
@@ -59,6 +65,7 @@ class Subscription {
       status: SubscriptionStatus.fromApi(json['status'] as String?),
       startedOn: date('started_on'),
       renewsOn: date('renews_on'),
+      endsOn: date('ends_on'),
       priceLabel: json['price_label'] as String?,
       usage:
           usageJson is Map
@@ -162,6 +169,7 @@ class SubscriptionUsage {
     required this.aiChats,
     required this.whatsappReminders,
     required this.quotesSaved,
+    this.allowance,
   });
 
   /// `YYYY-MM`, matching the model's CharField.
@@ -170,6 +178,10 @@ class SubscriptionUsage {
   final int whatsappReminders;
   final int quotesSaved;
 
+  /// What is left this month against the plan's limits; null on an older
+  /// server.
+  final UsageAllowance? allowance;
+
   factory SubscriptionUsage.fromJson(Map<String, dynamic> json) {
     int asInt(String key) => (json[key] as num?)?.toInt() ?? 0;
     return SubscriptionUsage(
@@ -177,6 +189,12 @@ class SubscriptionUsage {
       aiChats: asInt('ai_chats'),
       whatsappReminders: asInt('whatsapp_reminders'),
       quotesSaved: asInt('quotes_saved'),
+      allowance:
+          json['allowance'] is Map
+              ? UsageAllowance.fromJson(
+                Map<String, dynamic>.from(json['allowance'] as Map),
+              )
+              : null,
     );
   }
 }

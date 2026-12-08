@@ -19,6 +19,8 @@ import 'features/subscriptions/presentation/subscription_controller.dart';
 import 'features/crm/data/crm_repository.dart';
 import 'features/insuresnap/data/insuresnap_repository.dart';
 import 'features/lashwana_ai/data/lashwana_repository.dart';
+import 'features/notifications/data/notifications_repository.dart';
+import 'features/notifications/presentation/notifications_controller.dart';
 import 'features/ocr/data/ocr_repository.dart';
 import 'features/lashwana_ai/presentation/lashwana_controller.dart';
 import 'features/quotes/data/quotes_repository.dart';
@@ -54,6 +56,7 @@ class InsureFlowApp extends StatelessWidget {
     final insuresnapRepository = InsuresnapRepository(client: apiClient);
     final lashwanaRepository = LashwanaRepository(client: apiClient);
     final ocrRepository = OcrRepository(client: apiClient);
+    final notificationsRepository = NotificationsRepository(client: apiClient);
 
     return MultiProvider(
       providers: [
@@ -73,6 +76,11 @@ class InsureFlowApp extends StatelessWidget {
         ChangeNotifierProvider<SubscriptionController>(
           create:
               (_) => SubscriptionController(repository: subscriptionRepository),
+        ),
+        ChangeNotifierProvider<NotificationsController>(
+          create:
+              (_) =>
+                  NotificationsController(repository: notificationsRepository),
         ),
         ChangeNotifierProvider<ThemeController>.value(value: themeController),
         // Read by each calculator screen's own controller, which lives only
