@@ -962,22 +962,38 @@ class DetailRow extends StatelessWidget {
 
 /// Round call / WhatsApp buttons on a row.
 class ContactButtons extends StatelessWidget {
-  const ContactButtons({super.key, this.callLink, this.whatsappLink});
+  const ContactButtons({
+    super.key,
+    this.callLink,
+    this.whatsappLink,
+    this.onWhatsApp,
+  });
 
   final String? callLink;
   final String? whatsappLink;
 
+  /// Called after the WhatsApp link is opened (Renewals marks Contacted).
+  final VoidCallback? onWhatsApp;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    Widget button(String tooltip, Widget icon, String url) => Tooltip(
+    Widget button(
+      String tooltip,
+      Widget icon,
+      String url, [
+      VoidCallback? after,
+    ]) => Tooltip(
       message: tooltip,
       child: Material(
         color: colors.bgCard,
         shape: CircleBorder(side: BorderSide(color: colors.border)),
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: () => openLink(context, url),
+          onTap: () async {
+            await openLink(context, url);
+            after?.call();
+          },
           child: SizedBox(width: 38, height: 38, child: Center(child: icon)),
         ),
       ),
@@ -1004,6 +1020,7 @@ class ContactButtons extends StatelessWidget {
               ),
             ),
             whatsappLink!,
+            onWhatsApp,
           ),
         ],
       ],

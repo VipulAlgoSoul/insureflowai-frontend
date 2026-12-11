@@ -1,59 +1,196 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/data/paged.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/work_ui.dart';
-import '../data/renewals_repository.dart';
+import '../../auth/presentation/auth_controller.dart';
+import '../data/renewal_register.dart';
+import '../data/xlsx_reader.dart';
+import '../domain/register_parser.dart';
 import '../domain/renewal.dart';
 import 'renewals_controller.dart';
 
-/// The web's agent Renewal Register (`renewals/agent/`) on a phone: the
-/// privacy line, the Total tracked card, month tabs with Expired, then the
+/// A register file chosen by the agent.
+typedef PickedRegister = ({String name, Uint8List bytes});
+
+/// The largest register file accepted: a month's report is far smaller.
+const int maxRegisterFileBytes = 10 * 1024 * 1024;
+
+/// Opens the system file picker for an .xlsx; null when cancelled.
+Future<PickedRegister?> pickRegisterFile() async {
+  final result = await FilePicker.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: const ['xlsx'],
+    withData: true,
+  );
+  final file = result?.files.singleOrNull;
+  final bytes = file?.bytes;
+  if (file == null || bytes == null) return null;
+  return (name: file.name, bytes: bytes);
+}
+
+/// The agent's Renewal Register, kept on this phone only: the privacy line,
+/// Import Excel, the Total tracked card, month tabs with Expired, then the
 /// register with search and a status filter.
 class RenewalsScreen extends StatelessWidget {
-  const RenewalsScreen({super.key, this.asTab = false});
+  const RenewalsScreen({
+    super.key,
+    this.asTab = false,
+    this.pickFile = pickRegisterFile,
+    this.clock = DateTime.now,
+  });
 
   final bool asTab;
+  final Future<PickedRegister?> Function() pickFile;
+
+  /// "Today" for expiry countdowns and the month tabs; fixed in tests.
+  final DateTime Function() clock;
 
   @override
   Widget build(BuildContext context) {
+    final user = context.watch<AuthController>().user;
+    if (user == null || !user.role.isAgent) {
+      return WorkScaffold(
+        asTab: asTab,
+        title: 'Renewal Register',
+        onRefresh: () async {},
+        children: const [
+          PageHeading(title: 'Renewal Register'),
+          SizedBox(height: 12),
+          EmptyStateCard(
+            icon: Icons.description_outlined,
+            tint: Color(0xFFEEF4FD),
+            title: 'For agents',
+            message:
+                'Renewals in the app are for agents, from their own New India expiry report.',
+          ),
+        ],
+      );
+    }
     return ChangeNotifierProvider(
-      create: (c) => RenewalsController(c.read<RenewalsRepository>())..load(),
-      child: _RenewalsView(asTab: asTab),
+      key: ValueKey(user.id),
+      create:
+          (c) => RenewalsController(
+            openStore: () => c.read<RenewalRegister>().storeFor(user.id),
+            agentCode: user.agentCode ?? '',
+            clock: clock,
+          )..load(),
+      child: _RenewalsView(asTab: asTab, pickFile: pickFile),
     );
   }
 }
 
 class _RenewalsView extends StatelessWidget {
-  const _RenewalsView({required this.asTab});
+  const _RenewalsView({required this.asTab, required this.pickFile});
 
   final bool asTab;
+  final Future<PickedRegister?> Function() pickFile;
+
+  Future<void> _import(BuildContext context, RenewalsController c) async {
+    final PickedRegister? file;
+    try {
+      file = await pickFile();
+    } catch (_) {
+      if (context.mounted) {
+        showNote(context, 'Files could not be opened on this phone.', error: true);
+      }
+      return;
+    }
+    if (file == null || !context.mounted) return;
+    if (file.bytes.length > maxRegisterFileBytes) {
+      showNote(context, 'That file is over 10 MB. Choose the monthly expiry report.', error: true);
+      return;
+    }
+    try {
+      final s = await c.importRegister(file.name, file.bytes);
+      if (!context.mounted) return;
+      final changes = [
+        if (s.added > 0) '${s.added} new',
+        if (s.updated > 0) '${s.updated} updated',
+        if (s.removed > 0) '${s.removed} removed',
+      ];
+      showNote(
+        context,
+        '${monthLabel(s.month)} register imported: ${s.total} '
+        '${s.total == 1 ? 'policy' : 'policies'}'
+        '${changes.isEmpty ? '' : ' (${changes.join(', ')})'}.',
+      );
+    } on RegisterRejected catch (e) {
+      if (context.mounted) showNote(context, e.message, error: true);
+    } on XlsxReadError catch (e) {
+      if (context.mounted) showNote(context, e.message, error: true);
+    } on RegisterUnavailable catch (e) {
+      if (context.mounted) showNote(context, e.message, error: true);
+    } catch (_) {
+      if (context.mounted) {
+        showNote(context, 'That file could not be imported. Nothing was changed.', error: true);
+      }
+    }
+  }
+
+  Future<void> _confirmDelete(BuildContext context, RenewalsController c) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Delete register?'),
+            content: const Text(
+              'Every imported register, status and note is removed from this phone. '
+              'You can import the reports again.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+    );
+    if (yes != true || !context.mounted) return;
+    await c.deleteAll();
+    if (context.mounted) showNote(context, 'Register deleted from this phone.');
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.watch<RenewalsController>();
     final colors = context.colors;
     final k = c.kpis;
+    final today = c.today;
 
     return WorkScaffold(
       asTab: asTab,
       title: 'Renewal Register',
       onRefresh: () => c.load(silent: true),
-      onEndReached: c.loadMore,
       children: [
         const PageHeading(title: 'Renewal Register'),
         const SizedBox(height: 12),
         _PrivacyLine(source: c.sourceLabel),
+        const SizedBox(height: 10),
+        CoralButton(
+          label: c.importing ? 'Importing…' : 'Import Excel register',
+          icon: Icons.upload_file_outlined,
+          expand: true,
+          busy: c.importing,
+          onPressed: c.importing ? null : () => _import(context, c),
+        ),
         const SizedBox(height: 12),
         SummaryCard(
           icon: Icons.description_outlined,
           iconColor: colors.textMain,
           label: 'Total tracked',
           caption:
-              c.monthLabel.isEmpty
+              c.months.isEmpty
                   ? null
-                  : '${c.monthLabel} register · includes expired',
+                  : '${c.months.first.label} register · includes expired',
           value: '${k['total'] ?? 0}',
           cells: [
             ('Critical', '${k['critical'] ?? 0}'),
@@ -101,10 +238,7 @@ class _RenewalsView extends StatelessWidget {
             icon: Icons.description_outlined,
             tint: const Color(0xFFEEF4FD),
             title: 'No renewals to show',
-            message:
-                c.emptyMessage.isEmpty
-                    ? 'No renewals to show for this month.'
-                    : c.emptyMessage,
+            message: c.emptyMessage,
           )
         else
           for (final r in c.items)
@@ -112,19 +246,32 @@ class _RenewalsView extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 10),
               child: RenewalCard(
                 renewal: r,
+                today: today,
                 onTap: () => _showRenewal(context, c, r),
+                onWhatsApp: () => c.markContacted(r),
               ),
             ),
         ListStatus(controller: c, onRetry: c.load),
-        if (c.phase == LoadPhase.ready)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              'Registers are uploaded on the website.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: colors.textMuted, fontSize: 12),
-            ),
+        if (c.phase == LoadPhase.ready) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Stored only on this phone, encrypted. Import the month\'s New India '
+            'Policy Expiry Register Report (.xlsx); importing it again keeps your '
+            'statuses and notes.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.textMuted, fontSize: 12),
           ),
+          if (c.registers.isNotEmpty)
+            Center(
+              child: TextButton(
+                onPressed: () => _confirmDelete(context, c),
+                child: Text(
+                  'Delete register from this phone',
+                  style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+                ),
+              ),
+            ),
+        ],
       ],
     );
   }
@@ -143,7 +290,7 @@ class _RenewalsView extends StatelessWidget {
   );
 }
 
-/// "🔒 Private to you | Provided by Branch".
+/// "🔒 On this phone only | Imported 11 Dec · 24 policies".
 class _PrivacyLine extends StatelessWidget {
   const _PrivacyLine({required this.source});
 
@@ -164,7 +311,7 @@ class _PrivacyLine extends StatelessWidget {
           Icon(Icons.lock_outline, size: 17, color: colors.textMain),
           const SizedBox(width: 8),
           Text(
-            'Private to you',
+            'On this phone only',
             style: TextStyle(color: colors.textMain, fontSize: 13.5),
           ),
           Container(
@@ -175,7 +322,7 @@ class _PrivacyLine extends StatelessWidget {
           ),
           Expanded(
             child: Text(
-              source.isEmpty ? 'No register uploaded' : source,
+              source.isEmpty ? 'No register imported' : source,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
             ),
@@ -247,18 +394,26 @@ class _MonthTabs extends StatelessWidget {
 }
 
 /// One policy: client and policy number, expiry with its countdown in the
-/// urgency colour, sum insured and premium, status, call/WhatsApp.
+/// urgency colour, sum insured, status, call/WhatsApp.
 class RenewalCard extends StatelessWidget {
-  const RenewalCard({super.key, required this.renewal, this.onTap});
+  const RenewalCard({
+    super.key,
+    required this.renewal,
+    required this.today,
+    this.onTap,
+    this.onWhatsApp,
+  });
 
   final RenewalRow renewal;
+  final DateTime today;
   final VoidCallback? onTap;
+  final VoidCallback? onWhatsApp;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final r = renewal;
-    final urgent = urgencyColor(r.urgency);
+    final urgent = urgencyColor(r.urgency(today));
     return WorkCard(
       onTap: onTap,
       padding: EdgeInsets.zero,
@@ -277,7 +432,7 @@ class RenewalCard extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            r.clientName,
+                            r.displayName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -321,7 +476,7 @@ class RenewalCard extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                r.countdown,
+                                r.countdown(today),
                                 style: TextStyle(
                                   color: urgent,
                                   fontSize: 12,
@@ -342,6 +497,7 @@ class RenewalCard extends StatelessWidget {
                         ContactButtons(
                           callLink: r.callLink,
                           whatsappLink: r.whatsappLink,
+                          onWhatsApp: onWhatsApp,
                         ),
                       ],
                     ),
@@ -368,74 +524,52 @@ class _RenewalSheet extends StatefulWidget {
 
 class _RenewalSheetState extends State<_RenewalSheet> {
   late RenewalRow _r = widget.renewal;
-  bool _busy = false;
-
-  /// As on the web page: a move into Lost asks whether to add the customer
-  /// to the agent's CRM for next year. Dismissing the question cancels.
-  Future<bool?> _askAddToCrm() => showDialog<bool>(
-    context: context,
-    builder:
-        (context) => AlertDialog(
-          title: const Text('Marked as Lost'),
-          content: Text(
-            'Add ${_r.clientName} to CRM so you can follow up next year?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('No'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Yes, add to CRM'),
-            ),
-          ],
-        ),
+  late final TextEditingController _notes = TextEditingController(
+    text: widget.renewal.notes,
   );
 
-  Future<void> _set(String s) async {
-    var addToCrm = false;
-    if (s == 'lost' && _r.status != 'lost') {
-      final answer = await _askAddToCrm();
-      if (answer == null || !mounted) return;
-      addToCrm = answer;
-    }
-    setState(() => _busy = true);
-    StatusResult? result;
-    final ok = await runAction(
-      context,
-      () async =>
-          result = await widget.controller.setStatus(
-            _r,
-            s,
-            addToCrm: addToCrm,
-          ),
-    );
-    if (!mounted) return;
-    final res = result;
-    if (ok && res != null) {
-      showNote(
-        context,
-        res.message.isEmpty ? 'Status updated.' : res.message,
-        error: res.crmFailed,
-      );
-    }
-    setState(() {
-      _busy = false;
-      if (ok) {
-        _r = widget.controller.items.firstWhere(
-          (i) => i.id == _r.id,
-          orElse: () => _r,
-        );
-      }
-    });
+  @override
+  void dispose() {
+    _notes.dispose();
+    super.dispose();
   }
+
+  void _set(String s) {
+    final message = widget.controller.setStatus(_r, s);
+    showNote(context, message);
+    setState(() => _r = _latest());
+  }
+
+  void _saveNotes() {
+    final saved = widget.controller.saveNotes(_r, _notes.text);
+    if (saved == null) return;
+    FocusScope.of(context).unfocus();
+    showNote(context, 'Notes saved.');
+    setState(() => _r = saved);
+  }
+
+  Future<void> _remind() async {
+    await openLink(context, _r.whatsappLink);
+    final saved = widget.controller.markContacted(_r);
+    if (mounted && saved != null) setState(() => _r = saved);
+  }
+
+  RenewalRow _latest() => widget.controller.items.firstWhere(
+    (i) => i.id == _r.id,
+    orElse: () => _r,
+  );
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final today = widget.controller.today;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        0,
+        20,
+        28 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -443,7 +577,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
             children: [
               Expanded(
                 child: Text(
-                  _r.clientName,
+                  _r.displayName,
                   style: TextStyle(
                     color: colors.textMain,
                     fontSize: 20,
@@ -454,6 +588,10 @@ class _RenewalSheetState extends State<_RenewalSheet> {
               ContactButtons(
                 callLink: _r.callLink,
                 whatsappLink: _r.whatsappLink,
+                onWhatsApp: () {
+                  final saved = widget.controller.markContacted(_r);
+                  if (mounted && saved != null) setState(() => _r = saved);
+                },
               ),
             ],
           ),
@@ -471,7 +609,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
             selected: _r.status,
             allLabel: null,
             onSelected: (s) {
-              if (!_busy && s != _r.status) _set(s);
+              if (s != _r.status) _set(s);
             },
           ),
           const SizedBox(height: 12),
@@ -480,7 +618,7 @@ class _RenewalSheetState extends State<_RenewalSheet> {
           DetailRow(label: 'Registration', value: _r.registrationNo),
           DetailRow(
             label: 'Expiry',
-            value: '${formatDay(_r.expiryDate)} · ${_r.countdown}',
+            value: '${formatDay(_r.expiryDate)} · ${_r.countdown(today)}',
           ),
           DetailRow(label: 'Mobile', value: _r.contactNumber),
           DetailRow(
@@ -493,16 +631,27 @@ class _RenewalSheetState extends State<_RenewalSheet> {
             value:
                 _r.netPremiumDisplay.isEmpty ? '' : '₹${_r.netPremiumDisplay}',
           ),
-          if (_r.notes.isNotEmpty) DetailRow(label: 'Notes', value: _r.notes),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _notes,
+            minLines: 2,
+            maxLines: 5,
+            maxLength: 2000,
+            decoration: InputDecoration(
+              labelText: 'Notes',
+              suffixIcon: IconButton(
+                tooltip: 'Save notes',
+                icon: const Icon(Icons.check),
+                onPressed: _saveNotes,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
           CoralButton(
             label: 'Send renewal reminder',
             icon: Icons.chat_outlined,
             expand: true,
-            onPressed:
-                _r.whatsappLink.isEmpty
-                    ? null
-                    : () => openLink(context, _r.whatsappLink),
+            onPressed: _r.whatsappLink.isEmpty ? null : _remind,
           ),
         ],
       ),

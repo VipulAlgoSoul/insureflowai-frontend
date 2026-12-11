@@ -111,9 +111,6 @@ class AppConfig {
   static String quoteDetail(String kind, int id) => '/quotes/$kind/$id/';
   static String quoteStatus(String kind, int id) => '/quotes/$kind/$id/status/';
 
-  static const String renewals = '/renewals/';
-  static String renewalStatus(int id) => '/renewals/$id/status/';
-
   static const String inspections = '/insuresnap/';
   static String inspection(int id) => '/insuresnap/$id/';
   static String inspectionSend(int id) => '/insuresnap/$id/send/';

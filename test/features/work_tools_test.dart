@@ -11,8 +11,6 @@ import 'package:insureflowai/features/insuresnap/data/insuresnap_repository.dart
 import 'package:insureflowai/features/insuresnap/presentation/insuresnap_screen.dart';
 import 'package:insureflowai/features/quotes/data/quotes_repository.dart';
 import 'package:insureflowai/features/quotes/presentation/my_quotes_screen.dart';
-import 'package:insureflowai/features/renewals/data/renewals_repository.dart';
-import 'package:insureflowai/features/renewals/presentation/renewals_screen.dart';
 import 'package:provider/provider.dart';
 
 import '../helpers/fake_api_client.dart';
@@ -79,46 +77,6 @@ Map<String, dynamic> _quoteRow() => {
   'initials': 'AN',
   'icon_kind': 'health',
   'agent_name': 'Test Agent',
-};
-
-Map<String, dynamic> _renewal({String status = 'pending'}) => {
-  'id': 1,
-  'client_name': 'Meena',
-  'client_name_display': 'Meena',
-  'policy_number': 'P-1',
-  'expiry_date': '2026-12-08',
-  'contact_number': '9876543210',
-  'product_name': '',
-  'registration_no': '',
-  'status': status,
-  'status_label': status == 'pending' ? 'Pending' : 'Contacted',
-  'urgency': 'critical',
-  'days_to_expiry': 5,
-  'whatsapp_link': 'https://wa.me/919876543210?text=Hi',
-  'call_link': 'tel:+919876543210',
-  'sum_insured_display': '5,00,000',
-  'net_premium_display': '0.00',
-};
-
-Map<String, dynamic> _renewalPage(Map<String, dynamic>? q) => {
-  'kpis': {'total': 1, 'critical': 1, 'nearing': 0, 'sent': 0},
-  'months': [
-    {'value': '2026-12', 'label': "Dec '26"},
-    {'value': '2027-01', 'label': "Jan '27"},
-  ],
-  'month': q?['month'] ?? '2026-12',
-  'view': q?['view'] ?? '',
-  'source_label': '',
-  'empty_message': 'No renewal register available for this month',
-  'status_choices': [
-    {'value': 'pending', 'label': 'Pending'},
-    {'value': 'contacted', 'label': 'Contacted'},
-  ],
-  'count': q?['month'] == '2027-01' ? 0 : 1,
-  'page': 1,
-  'num_pages': 1,
-  'has_next': false,
-  'results': q?['month'] == '2027-01' ? [] : [_renewal()],
 };
 
 Map<String, dynamic> _inspection() => {
@@ -398,73 +356,6 @@ void main() {
         'status': 'sent',
       });
       expect(find.text('Marked as Sent.'), findsOneWidget);
-    });
-  });
-
-  group('Renewals', () {
-    testWidgets('shows the month register and switches month', (tester) async {
-      final api = FakeApiClient({
-        'GET /renewals/': (q, _) => _renewalPage(q),
-        'POST /renewals/1/status/':
-            (_, __) => {
-              'id': 1,
-              'status': 'contacted',
-              'status_label': 'Contacted',
-            },
-      });
-      await tester.pumpWidget(
-        _host(const RenewalsScreen(), [
-          Provider<RenewalsRepository>.value(
-            value: RenewalsRepository(client: api),
-          ),
-        ]),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Meena'), findsOneWidget);
-      expect(find.text('5 days left'), findsOneWidget);
-      expect(find.text("Dec '26 register · includes expired"), findsOneWidget);
-
-      await tester.tap(find.text('Meena'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Contacted').last);
-      await tester.pumpAndSettle();
-      expect(api.callsTo('POST', '/renewals/1/status/').single.$4, {
-        'status': 'contacted',
-      });
-      Navigator.of(tester.element(find.text('Status'))).pop();
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text("Jan '27"));
-      await tester.pumpAndSettle();
-      expect(api.callsTo('GET', '/renewals/').last.$3?['month'], '2027-01');
-      expect(
-        find.text('No renewal register available for this month'),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.text('Expired'));
-      await tester.pumpAndSettle();
-      expect(api.callsTo('GET', '/renewals/').last.$3?['view'], 'expired');
-    });
-
-    testWidgets('staff see the server refusal', (tester) async {
-      final api = FakeApiClient({
-        'GET /renewals/':
-            (_, __) =>
-                throw const ApiException(
-                  message: 'Renewals in the app are for agents.',
-                  kind: ApiErrorKind.forbidden,
-                ),
-      });
-      await tester.pumpWidget(
-        _host(const RenewalsScreen(), [
-          Provider<RenewalsRepository>.value(
-            value: RenewalsRepository(client: api),
-          ),
-        ]),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Renewals in the app are for agents.'), findsOneWidget);
     });
   });
 

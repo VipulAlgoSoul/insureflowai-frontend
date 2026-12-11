@@ -26,7 +26,7 @@ import 'features/auth/data/google_identity.dart';
 import 'features/ocr/data/ocr_repository.dart';
 import 'features/lashwana_ai/presentation/lashwana_controller.dart';
 import 'features/quotes/data/quotes_repository.dart';
-import 'features/renewals/data/renewals_repository.dart';
+import 'features/renewals/data/renewal_register.dart';
 
 /// Composition root: builds the single object graph and hands it to the tree.
 ///
@@ -62,7 +62,8 @@ class InsureFlowApp extends StatelessWidget {
     final calculatorRepository = CalculatorRepository(client: apiClient);
     final crmRepository = CrmRepository(client: apiClient);
     final quotesRepository = QuotesRepository(client: apiClient);
-    final renewalsRepository = RenewalsRepository(client: apiClient);
+    // The renewal register is kept on this phone, never on the server.
+    final renewalRegister = RenewalRegister();
     final insuresnapRepository = InsuresnapRepository(client: apiClient);
     final lashwanaRepository = LashwanaRepository(client: apiClient);
     final ocrRepository = OcrRepository(client: apiClient);
@@ -81,6 +82,10 @@ class InsureFlowApp extends StatelessWidget {
             apiClient.onSessionExpired = controller.handleSessionExpired;
             // Same for "complete your profile first" (403 profile_incomplete).
             apiClient.onProfileIncomplete = controller.handleProfileIncomplete;
+            // Close the open register when its user signs out.
+            controller.addListener(() {
+              if (controller.user == null) renewalRegister.close();
+            });
             controller.restoreSession();
             return controller;
           },
@@ -104,7 +109,7 @@ class InsureFlowApp extends StatelessWidget {
         // Work tools: each screen creates its own controller from these.
         Provider<CrmRepository>.value(value: crmRepository),
         Provider<QuotesRepository>.value(value: quotesRepository),
-        Provider<RenewalsRepository>.value(value: renewalsRepository),
+        Provider<RenewalRegister>.value(value: renewalRegister),
         Provider<InsuresnapRepository>.value(value: insuresnapRepository),
         Provider<OcrRepository>.value(value: ocrRepository),
         // LashwanaAI: app-wide so a minimised chat survives tab changes.
