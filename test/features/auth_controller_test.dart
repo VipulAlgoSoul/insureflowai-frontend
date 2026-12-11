@@ -23,6 +23,10 @@ class _FakeAuthRepository implements AuthRepository {
     this.signInError,
     this.profileResult,
     this.profileError,
+    this.updateResult,
+    this.updateError,
+    this.requiredAnswer = true,
+    this.requiredError,
   });
 
   bool storedSession;
@@ -30,6 +34,24 @@ class _FakeAuthRepository implements AuthRepository {
   ApiException? signInError;
   AppUser? profileResult;
   ApiException? profileError;
+  AppUser? updateResult;
+  ApiException? updateError;
+  Map<String, String>? lastProfileUpdate;
+  bool requiredAnswer;
+  ApiException? requiredError;
+  int requiredCalls = 0;
+
+  /// What the server's gated probe says; only asked when
+  /// profile_complete is false.
+  @override
+  Future<bool> profileRequired() async {
+    requiredCalls++;
+    if (requiredError != null) throw requiredError!;
+    return requiredAnswer;
+  }
+
+  /// Simulates the API client's refresh being refused mid-call.
+  void Function()? beforeProfileError;
 
   int signOutCalls = 0;
   int signInCalls = 0;
@@ -52,9 +74,24 @@ class _FakeAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<AppUser> signInWithGoogle(String firebaseIdToken) async {
+    signInCalls++;
+    if (signInError != null) throw signInError!;
+    return signInResult!;
+  }
+
+  @override
   Future<AppUser> fetchProfile() async {
+    beforeProfileError?.call();
     if (profileError != null) throw profileError!;
     return profileResult!;
+  }
+
+  @override
+  Future<AppUser> updateProfile(Map<String, String> fields) async {
+    lastProfileUpdate = fields;
+    if (updateError != null) throw updateError!;
+    return updateResult!;
   }
 
   @override
@@ -312,6 +349,254 @@ void main() {
       await controller.refreshUser();
 
       expect(controller.user, isNull);
+    });
+  });
+
+  group('profile first', () {
+    const incomplete = AppUser(
+      id: 2,
+      email: 'fluttertest@insureflow.local',
+      firstName: 'Flutter',
+      lastName: 'Tester',
+      role: UserRole.agent,
+      plan: SubscriptionPlan.basic,
+      profileComplete: false,
+    );
+
+    test('a restored user with no branch email needs a profile', () async {
+      final repo = _FakeAuthRepository(
+        storedSession: true,
+        profileResult: incomplete,
+      );
+      final controller = AuthController(repository: repo);
+
+      await controller.restoreSession();
+
+      // Signed in (the tokens are good), but held at the profile screen.
+      expect(controller.status, AuthStatus.signedIn);
+      expect(controller.needsProfile, isTrue);
+    });
+
+    test('a complete profile does not', () async {
+      final repo = _FakeAuthRepository(
+        storedSession: true,
+        profileResult: _user,
+      );
+      final controller = AuthController(repository: repo);
+      await controller.restoreSession();
+      expect(controller.needsProfile, isFalse);
+    });
+
+    test('saving the profile releases the gate', () async {
+      final repo = _FakeAuthRepository(
+        storedSession: true,
+        profileResult: incomplete,
+        updateResult: _user,
+      );
+      final controller = AuthController(repository: repo);
+      await controller.restoreSession();
+
+      final error = await controller.saveProfile({
+        'branch_email': 'kochi@example.com',
+        'branch_email_confirm': 'kochi@example.com',
+      });
+
+      expect(error, isNull);
+      expect(controller.needsProfile, isFalse);
+      expect(repo.lastProfileUpdate!['branch_email'], 'kochi@example.com');
+    });
+
+    test(
+      'a refused save returns the field errors and keeps the gate',
+      () async {
+        final repo = _FakeAuthRepository(
+          storedSession: true,
+          profileResult: incomplete,
+          updateError: const ApiException(
+            message: 'The two branch emails do not match.',
+            kind: ApiErrorKind.validation,
+            statusCode: 400,
+            fieldErrors: {
+              'branch_email_confirm': 'The two branch emails do not match.',
+            },
+          ),
+        );
+        final controller = AuthController(repository: repo);
+        await controller.restoreSession();
+
+        final error = await controller.saveProfile({'branch_email': 'x@y.com'});
+
+        expect(error, isNotNull);
+        expect(error!.fieldErrors, contains('branch_email_confirm'));
+        expect(controller.needsProfile, isTrue);
+        expect(controller.status, AuthStatus.signedIn);
+      },
+    );
+
+    test('a 403 profile_incomplete mid-session shows the gate', () async {
+      final repo = _FakeAuthRepository(
+        storedSession: true,
+        profileResult: _user,
+      );
+      final controller = AuthController(repository: repo);
+      await controller.restoreSession();
+      expect(controller.needsProfile, isFalse);
+
+      controller.handleProfileIncomplete();
+
+      expect(controller.needsProfile, isTrue);
+      expect(controller.user!.email, _user.email);
+    });
+
+    test('handleProfileIncomplete does nothing when signed out', () {
+      final controller = AuthController(repository: _FakeAuthRepository());
+      controller.handleProfileIncomplete();
+      expect(controller.needsProfile, isFalse);
+      expect(controller.user, isNull);
+    });
+  });
+
+  group('session expiry reasons', () {
+    test('password sign-in off shows the server reason', () async {
+      final repo = _FakeAuthRepository(
+        storedSession: true,
+        profileResult: _user,
+      );
+      final controller = AuthController(repository: repo);
+      await controller.restoreSession();
+
+      controller.handleSessionExpired(
+        'Password sign-in is turned off. Please sign in with Google.',
+      );
+
+      expect(controller.status, AuthStatus.signedOut);
+      expect(controller.errorMessage, contains('sign in with Google'));
+    });
+
+    test('no reason keeps the usual wording', () async {
+      final repo = _FakeAuthRepository(
+        storedSession: true,
+        profileResult: _user,
+      );
+      final controller = AuthController(repository: repo);
+      await controller.restoreSession();
+
+      controller.handleSessionExpired();
+
+      expect(controller.errorMessage, contains('session has expired'));
+    });
+  });
+
+  group('profile gate follows the server, not the flag alone', () {
+    const adminNoEmail = AppUser(
+      id: 9,
+      email: 'ad@x.example',
+      firstName: '',
+      lastName: '',
+      role: UserRole.admin,
+      plan: SubscriptionPlan.basic,
+      profileComplete: false,
+    );
+
+    test('complete profile: no probe call', () async {
+      final repo = _FakeAuthRepository(
+        storedSession: true,
+        profileResult: _user,
+      );
+      final controller = AuthController(repository: repo);
+      await controller.restoreSession();
+      expect(repo.requiredCalls, 0);
+      expect(controller.needsProfile, isFalse);
+    });
+
+    test(
+      'operator with no branch email is not gated (server serves it)',
+      () async {
+        // The live API: admin and superuser get profile_complete: false but
+        // are served; the probe answers 200.
+        final repo = _FakeAuthRepository(
+          storedSession: true,
+          profileResult: adminNoEmail,
+          requiredAnswer: false,
+        );
+        final controller = AuthController(repository: repo);
+        await controller.restoreSession();
+        expect(repo.requiredCalls, 1);
+        expect(controller.needsProfile, isFalse);
+      },
+    );
+
+    test('probe unreachable: admin role exempt, others gated', () async {
+      const offline = ApiException(
+        message: 'offline',
+        kind: ApiErrorKind.network,
+      );
+      final adminRepo = _FakeAuthRepository(
+        storedSession: true,
+        profileResult: adminNoEmail,
+        requiredError: offline,
+      );
+      final admin = AuthController(repository: adminRepo);
+      await admin.restoreSession();
+      expect(admin.needsProfile, isFalse);
+
+      final agentRepo = _FakeAuthRepository(
+        storedSession: true,
+        profileResult: const AppUser(
+          id: 3,
+          email: 'a@b.com',
+          firstName: '',
+          lastName: '',
+          role: UserRole.agent,
+          plan: SubscriptionPlan.basic,
+          profileComplete: false,
+        ),
+        requiredError: offline,
+      );
+      final agent = AuthController(repository: agentRepo);
+      await agent.restoreSession();
+      expect(agent.needsProfile, isTrue);
+    });
+
+    test('sign-in also settles the gate', () async {
+      final repo = _FakeAuthRepository(
+        signInResult: const AppUser(
+          id: 3,
+          email: 'a@b.com',
+          firstName: '',
+          lastName: '',
+          role: UserRole.agent,
+          plan: SubscriptionPlan.basic,
+          profileComplete: false,
+        ),
+      );
+      final controller = AuthController(repository: repo);
+      await controller.signIn(email: 'a@b.com', password: 'x');
+      expect(controller.needsProfile, isTrue);
+    });
+  });
+
+  group('password sign-in off at launch', () {
+    test('restore keeps the server reason after the refused refresh', () async {
+      const reason =
+          'Password sign-in is turned off. Please sign in with Google.';
+      final repo = _FakeAuthRepository(
+        storedSession: true,
+        profileError: const ApiException(
+          message: 'Given token not valid for any token type',
+          kind: ApiErrorKind.unauthorized,
+          statusCode: 401,
+        ),
+      );
+      final controller = AuthController(repository: repo);
+      // What ApiClient does when the refresh is refused: it calls
+      // onSessionExpired(reason) before the profile call fails.
+      repo.beforeProfileError = () => controller.handleSessionExpired(reason);
+
+      await controller.restoreSession();
+
+      expect(controller.status, AuthStatus.signedOut);
+      expect(controller.errorMessage, reason);
     });
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'app.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
+import 'features/auth/data/google_identity.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,7 +28,16 @@ Future<void> main() async {
     ),
   );
 
+  // Firebase (Google sign-in). Never throws: without google-services.json
+  // the Google button is just hidden.
+  final googleIdentity = await FirebaseGoogleIdentity.start();
+
   // No permission requests here on purpose - see AppPermissions for why they
   // belong to the feature that needs them, not to app start.
-  runApp(InsureFlowApp(themeController: themeController));
+  runApp(
+    InsureFlowApp(
+      themeController: themeController,
+      googleIdentity: googleIdentity,
+    ),
+  );
 }

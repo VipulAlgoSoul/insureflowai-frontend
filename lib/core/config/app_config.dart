@@ -66,6 +66,13 @@ class AppConfig {
   /// POST {email, password} -> 200 {access, refresh} | 401 {detail}
   static const String login = '/auth/login/';
 
+  /// POST {id_token} -> 200 {status, access, refresh, created, user{...}}
+  /// | 400/403/429/503 {status: error, message} | 404 while the server's
+  /// Google sign-in is switched off. `id_token` is a Firebase ID token from
+  /// [GoogleIdentity]; the refresh token it returns keeps renewing while
+  /// password sign-in is off.
+  static const String googleSignIn = '/auth/google/';
+
   /// POST {refresh} -> 200 {access, refresh}
   ///
   /// Returns a *new* refresh token as well, because the backend sets
@@ -76,7 +83,10 @@ class AppConfig {
   /// POST {refresh} -> 200. Blacklists the refresh token (sign out).
   static const String logout = '/auth/logout/';
 
-  /// GET -> {status, user{...}} - see [AppUser.fromJson]
+  /// GET -> {status, user{...}} - see [AppUser.fromJson].
+  /// PATCH {agent_code, branch_name, branch_email, branch_email_confirm,
+  /// mobile} -> 200 {status, user} | 400 {status: error, errors{field: [..]}}.
+  /// Both stay open while the profile is incomplete.
   static const String profile = '/auth/profile/';
 
   /// GET -> {status, data{...}} - see [DashboardStats.fromJson]

@@ -78,6 +78,8 @@ class CalculatorRepository {
       );
     } on ApiException catch (e) {
       if (e.kind == ApiErrorKind.validation) return Refused(e.message);
+      // Profile first: the app is already switching to the profile screen.
+      if (e.isProfileIncomplete) return Unreachable(e.message);
       if (e.kind == ApiErrorKind.forbidden) {
         return const Unreachable(
           'Your account cannot use the calculators. They are open to agent '

@@ -120,4 +120,100 @@ void main() {
       expect(e.kind, ApiErrorKind.server);
     });
   });
+
+  group('profile first and password sign-in off (server, 9 Dec 2026)', () {
+    test('403 profile_incomplete keeps its code', () {
+      // Exactly apps.users.tests_profile_api's INCOMPLETE body.
+      final e = ApiException.fromDio(
+        _badResponse(403, {
+          'code': 'profile_incomplete',
+          'detail': 'Complete your profile first.',
+        }),
+      );
+
+      expect(e.kind, ApiErrorKind.forbidden);
+      expect(e.code, 'profile_incomplete');
+      expect(e.isProfileIncomplete, isTrue);
+      expect(e.message, 'Complete your profile first.');
+      expect(e.fieldErrors, isEmpty);
+    });
+
+    test('a plain 403 is not profile_incomplete', () {
+      final e = ApiException.fromDio(
+        _badResponse(403, {
+          'detail': 'You do not have permission to perform this action.',
+        }),
+      );
+      expect(e.isProfileIncomplete, isFalse);
+      expect(e.code, isNull);
+    });
+
+    test('PATCH profile 400 nests field errors under "errors"', () {
+      final e = ApiException.fromDio(
+        _badResponse(400, {
+          'status': 'error',
+          'errors': {
+            'branch_email_confirm': ['The two branch emails do not match.'],
+            'mobile': [
+              'This mobile number is already used by another account.',
+            ],
+          },
+        }),
+      );
+
+      expect(e.kind, ApiErrorKind.validation);
+      expect(
+        e.fieldErrors['branch_email_confirm'],
+        'The two branch emails do not match.',
+      );
+      expect(e.fieldErrors, contains('mobile'));
+      expect(e.fieldErrors, isNot(contains('status')));
+      expect(e.message, isNot(contains('HTTP')));
+    });
+
+    test('a form-wide __all__ error becomes the message', () {
+      final e = ApiException.fromDio(
+        _badResponse(400, {
+          'status': 'error',
+          'errors': {
+            '__all__': ['Send a JSON object.'],
+          },
+        }),
+      );
+      expect(e.message, 'Send a JSON object.');
+      expect(e.fieldErrors, isEmpty);
+    });
+
+    test('401 password sign-in off is recognised by its wording', () {
+      // DRF drops the code from a string AuthenticationFailed: the body is
+      // only {"detail": ...} (apps.users.tests_google_signin).
+      final e = ApiException.fromDio(
+        _badResponse(401, {
+          'detail':
+              'Password sign-in is turned off. Please sign in with Google.',
+        }),
+      );
+      expect(e.isPasswordLoginDisabled, isTrue);
+      expect(e.message, contains('sign in with Google'));
+    });
+
+    test('401 password sign-in off is recognised by code too', () {
+      final e = ApiException.fromDio(
+        _badResponse(401, {
+          'detail': 'Anything',
+          'code': 'password_login_disabled',
+        }),
+      );
+      expect(e.isPasswordLoginDisabled, isTrue);
+    });
+
+    test('an ordinary 401 is not password sign-in off', () {
+      final e = ApiException.fromDio(
+        _badResponse(401, {
+          'detail': 'No active account found with the given credentials',
+        }),
+      );
+      expect(e.isPasswordLoginDisabled, isFalse);
+    });
+  });
 }

@@ -9,6 +9,7 @@ import 'core/theme/theme_controller.dart';
 import 'core/widgets/brand_mark.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/auth/presentation/auth_controller.dart';
+import 'features/auth/presentation/complete_profile_screen.dart';
 import 'features/auth/presentation/sign_in_screen.dart';
 import 'features/calculator/data/calculator_repository.dart';
 import 'features/home/data/dashboard_repository.dart';
@@ -21,6 +22,7 @@ import 'features/insuresnap/data/insuresnap_repository.dart';
 import 'features/lashwana_ai/data/lashwana_repository.dart';
 import 'features/notifications/data/notifications_repository.dart';
 import 'features/notifications/presentation/notifications_controller.dart';
+import 'features/auth/data/google_identity.dart';
 import 'features/ocr/data/ocr_repository.dart';
 import 'features/lashwana_ai/presentation/lashwana_controller.dart';
 import 'features/quotes/data/quotes_repository.dart';
@@ -32,11 +34,19 @@ import 'features/renewals/data/renewals_repository.dart';
 /// mean two independent token-refresh paths racing each other, and with
 /// refresh-token rotation on the server that would invalidate sessions.
 class InsureFlowApp extends StatelessWidget {
-  const InsureFlowApp({required this.themeController, super.key});
+  const InsureFlowApp({
+    required this.themeController,
+    this.googleIdentity = const UnavailableGoogleIdentity(),
+    super.key,
+  });
 
   /// Built in `main` rather than here so the stored theme is already loaded by
   /// the time the first frame paints.
   final ThemeController themeController;
+
+  /// Started in `main` (Firebase must initialise before the first frame);
+  /// unavailable when this build has no Firebase config.
+  final GoogleIdentity googleIdentity;
 
   @override
   Widget build(BuildContext context) {
@@ -62,10 +72,15 @@ class InsureFlowApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider<AuthController>(
           create: (_) {
-            final controller = AuthController(repository: authRepository);
+            final controller = AuthController(
+              repository: authRepository,
+              googleIdentity: googleIdentity,
+            );
             // The interceptor cannot reach the widget tree, so this is how a
             // dead refresh token mid-session becomes a visible sign-out.
             apiClient.onSessionExpired = controller.handleSessionExpired;
+            // Same for "complete your profile first" (403 profile_incomplete).
+            apiClient.onProfileIncomplete = controller.handleProfileIncomplete;
             controller.restoreSession();
             return controller;
           },
@@ -127,10 +142,27 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = context.select<AuthController, AuthStatus>((c) => c.status);
+    final (status, needsProfile) = context
+        .select<AuthController, (AuthStatus, bool)>(
+          (c) => (c.status, c.needsProfile),
+        );
+
+    // The gate lives on the root route. When it takes over (profile needed,
+    // or signed out), close any screen pushed on top of it, or the
+    // profile/sign-in screen would sit hidden underneath.
+    if (needsProfile || status != AuthStatus.signedIn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        final navigator = Navigator.of(context);
+        if (navigator.canPop()) navigator.popUntil((route) => route.isFirst);
+      });
+    }
 
     return switch (status) {
       AuthStatus.restoring => const _SplashScreen(),
+      // Profile first: the server refuses every other call until the branch
+      // email is saved, so the app shows nothing else.
+      AuthStatus.signedIn when needsProfile => const CompleteProfileScreen(),
       AuthStatus.signedIn => const AppShell(),
       AuthStatus.signedOut || AuthStatus.authenticating => const SignInScreen(),
     };

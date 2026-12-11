@@ -12,16 +12,44 @@ class ApiException implements Exception {
     required this.kind,
     this.statusCode,
     this.fieldErrors = const {},
+    this.code,
   });
 
   final String message;
   final ApiErrorKind kind;
   final int? statusCode;
 
+  /// The backend's machine-readable reason, when it sends one (the body's
+  /// `code`), e.g. `profile_incomplete`. Null when the body has none.
+  final String? code;
+
+  /// `403 {"code": "profile_incomplete"}`: every API call except login,
+  /// refresh, logout and GET/PATCH `auth/profile/` answers this until the
+  /// user has saved a branch email (profile first, phase 2).
+  static const String profileIncompleteCode = 'profile_incomplete';
+
+  /// Code for the password sign-in being switched off server-side.
+  static const String passwordLoginDisabledCode = 'password_login_disabled';
+
+  /// The server's wording for [passwordLoginDisabledCode]
+  /// (`google_auth.PASSWORD_LOGIN_OFF_MESSAGE`). DRF drops the code from a
+  /// string `AuthenticationFailed`, so the 401 body is only `{"detail": ...}`
+  /// and this text is what identifies it.
+  static const String passwordLoginDisabledMessage =
+      'Password sign-in is turned off. Please sign in with Google.';
+
   /// DRF validation errors, `{"field": ["msg", ...]}`, flattened per field.
   final Map<String, String> fieldErrors;
 
   bool get isUnauthorized => kind == ApiErrorKind.unauthorized;
+
+  bool get isProfileIncomplete =>
+      statusCode == 403 && code == profileIncompleteCode;
+
+  bool get isPasswordLoginDisabled =>
+      statusCode == 401 &&
+      (code == passwordLoginDisabledCode ||
+          message == passwordLoginDisabledMessage);
 
   /// Maps a Dio failure onto something presentable.
   factory ApiException.fromDio(DioException e) {
@@ -66,8 +94,12 @@ class ApiException implements Exception {
 
     final fields = <String, String>{};
     String? detail;
+    String? code;
 
     if (data is Map) {
+      final rawCode = data['code'];
+      if (rawCode is String) code = rawCode;
+
       // SimpleJWT and DRF's permission layer both use {"detail": "..."}.
       final rawDetail = data['detail'];
       if (rawDetail is String) detail = rawDetail;
@@ -79,9 +111,19 @@ class ApiException implements Exception {
       if (detail == null && rawMessage is String) detail = rawMessage;
 
       // Serializer errors: {"field": ["msg", ...]} or {"field": "msg"}.
-      for (final entry in data.entries) {
+      // Django forms behind an API view (PATCH auth/profile/) nest them:
+      // {"status": "error", "errors": {"field": [...]}}.
+      final rawErrors = data['errors'];
+      final errorSource = rawErrors is Map ? rawErrors : data;
+      for (final entry in errorSource.entries) {
         final key = entry.key.toString();
-        if (const {'detail', 'code', 'status', 'message'}.contains(key)) {
+        if (const {
+          'detail',
+          'code',
+          'status',
+          'message',
+          'errors',
+        }.contains(key)) {
           continue;
         }
         final value = entry.value;
@@ -91,8 +133,10 @@ class ApiException implements Exception {
           fields[key] = value;
         }
       }
-      // DRF puts form-wide errors under non_field_errors.
+      // DRF puts form-wide errors under non_field_errors; Django forms
+      // under __all__.
       detail ??= fields.remove('non_field_errors');
+      detail ??= fields.remove('__all__');
     } else if (data is String && data.isNotEmpty && data.length < 300) {
       detail = data;
     }
@@ -128,6 +172,7 @@ class ApiException implements Exception {
       kind: kind,
       statusCode: status,
       fieldErrors: fields,
+      code: code,
     );
   }
 

@@ -7,10 +7,11 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../auth/presentation/complete_profile_screen.dart';
 import '../../home/presentation/dashboard_controller.dart';
 import '../../notifications/presentation/notifications_controller.dart';
 import '../../notifications/presentation/notifications_screen.dart';
-import '../../subscriptions/domain/usage_allowance.dart';
+import '../../subscriptions/presentation/allowance_meter.dart';
 import '../../subscriptions/presentation/subscription_controller.dart';
 import '../../subscriptions/presentation/subscription_screen.dart';
 
@@ -257,6 +258,12 @@ class _AccountMenu extends StatelessWidget {
       ),
       onSelected: (value) async {
         switch (value) {
+          case 'profile':
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const CompleteProfileScreen(editing: true),
+              ),
+            );
           case 'subscription':
             Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const SubscriptionScreen()),
@@ -289,7 +296,11 @@ class _AccountMenu extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    user.branch == null
+                    // The profile's own branch name first (phase 2); the old
+                    // branch link only until one is saved.
+                    (user.branchName ?? '').isNotEmpty
+                        ? '${user.role.label} · ${user.branchName}'
+                        : user.branch == null
                         ? '${user.role.label} · ${user.email}'
                         : '${user.role.label} · ${user.branch}',
                     style: TextStyle(color: colors.textMuted, fontSize: 11.5),
@@ -311,6 +322,23 @@ class _AccountMenu extends StatelessWidget {
               child: _UsageSummary(),
             ),
             const PopupMenuDivider(),
+            PopupMenuItem<String>(
+              value: 'profile',
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.person_outline,
+                    size: 17,
+                    color: colors.textSecondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Profile',
+                    style: TextStyle(color: colors.textMain, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
             PopupMenuItem<String>(
               value: 'subscription',
               child: Row(
@@ -381,69 +409,11 @@ class _AccountMenu extends StatelessWidget {
 class _UsageSummary extends StatelessWidget {
   const _UsageSummary();
 
-  static const _months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final allowance = context.watch<SubscriptionController>().usage?.allowance;
     final reset = allowance?.resetsOn;
-
-    final rows = <Widget>[];
-    if (allowance == null) {
-      rows.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text(
-            'Loading usage...',
-            style: TextStyle(color: colors.textMuted, fontSize: 12),
-          ),
-        ),
-      );
-    } else {
-      final tokens = allowance.tokens;
-      if (tokens != null) {
-        rows.add(
-          _UsageRow(
-            icon: Icons.auto_awesome_outlined,
-            label: 'LashwanaAI',
-            item: tokens,
-            detail: _tokenDetail(allowance),
-          ),
-        );
-      }
-      if (allowance.documents != null) {
-        rows.add(
-          _UsageRow(
-            icon: Icons.description_outlined,
-            label: 'Documents',
-            item: allowance.documents!,
-          ),
-        );
-      }
-      if (allowance.quotes != null) {
-        rows.add(
-          _UsageRow(
-            icon: Icons.request_quote_outlined,
-            label: 'Quotes',
-            item: allowance.quotes!,
-          ),
-        );
-      }
-    }
 
     return SizedBox(
       width: 240,
@@ -463,115 +433,23 @@ class _UsageSummary extends StatelessWidget {
               const Spacer(),
               if (reset != null)
                 Text(
-                  'Resets ${reset.day} ${_months[reset.month - 1]}',
+                  'Resets ${formatDayMonth(reset)}',
                   style: TextStyle(color: colors.textMuted, fontSize: 11),
                 ),
             ],
           ),
           const SizedBox(height: 4),
-          ...rows,
+          if (allowance == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                'Loading usage...',
+                style: TextStyle(color: colors.textMuted, fontSize: 12),
+              ),
+            )
+          else
+            AllowanceMeters(allowance: allowance),
           const SizedBox(height: 4),
-        ],
-      ),
-    );
-  }
-
-  static String? _tokenDetail(UsageAllowance a) {
-    String part(String name, AllowanceItem? i) =>
-        i == null
-            ? ''
-            : i.unlimited
-            ? '$name ${compactCount(i.used)}'
-            : '$name ${compactCount(i.used)}/${compactCount(i.allowed!)}';
-    final text = [
-      part('In', a.inputTokens),
-      part('Out', a.outputTokens),
-    ].where((p) => p.isNotEmpty).join(' · ');
-    return text.isEmpty ? null : '$text tokens';
-  }
-}
-
-class _UsageRow extends StatelessWidget {
-  const _UsageRow({
-    required this.icon,
-    required this.label,
-    required this.item,
-    this.detail,
-  });
-
-  final IconData icon;
-  final String label;
-  final AllowanceItem item;
-
-  /// Shown under the bar instead of "used of allowed".
-  final String? detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final color = switch (item.state) {
-      AllowanceState.exhausted => colors.danger,
-      AllowanceState.warning => colors.warning,
-      _ => colors.success,
-    };
-    final String right;
-    final String below;
-    if (item.unlimited) {
-      right = 'Unlimited';
-      below = detail ?? '${compactCount(item.used)} used';
-    } else if (item.state == AllowanceState.exhausted) {
-      right = 'Used up';
-      below =
-          detail ??
-          '${compactCount(item.used)} of ${compactCount(item.allowed!)}';
-    } else {
-      right = '${item.percent}%';
-      below =
-          detail ??
-          '${compactCount(item.used)} of ${compactCount(item.allowed!)}';
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 15, color: colors.textSecondary),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(color: colors.textMain, fontSize: 12.5),
-              ),
-              const Spacer(),
-              Text(
-                right,
-                style: TextStyle(
-                  color: item.unlimited ? colors.textMuted : color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          if (!item.unlimited) ...[
-            const SizedBox(height: 5),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: (item.percent ?? 0) / 100,
-                minHeight: 5,
-                color: color,
-                backgroundColor: colors.border,
-              ),
-            ),
-          ],
-          const SizedBox(height: 3),
-          Text(
-            below,
-            style: TextStyle(color: colors.textMuted, fontSize: 10.5),
-          ),
         ],
       ),
     );

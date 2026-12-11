@@ -16,7 +16,10 @@ class FakeApiClient implements ApiClient {
   final calls = <(String, String, Map<String, dynamic>?, Object?)>[];
 
   @override
-  VoidCallback? onSessionExpired;
+  void Function(String? reason)? onSessionExpired;
+
+  @override
+  VoidCallback? onProfileIncomplete;
 
   Future<Map<String, dynamic>> _answer(
     String method,

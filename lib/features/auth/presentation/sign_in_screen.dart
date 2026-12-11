@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -15,7 +16,9 @@ import 'auth_controller.dart';
 /// wordmark, feature list and status badge hidden) above the form card.
 ///
 /// Credentials are the same email + password as the web UI; both hit
-/// `/api/v1/auth/login/` against the same Postgres user table.
+/// `/api/v1/auth/login/` against the same Postgres user table. "Continue
+/// with Google" (shown when Firebase is set up) signs in through
+/// `/api/v1/auth/google/`, like the web's Google button.
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key});
 
@@ -57,6 +60,14 @@ class _SignInScreenState extends State<SignInScreen> {
     // No navigation here: AuthGate swaps the screen off `status`, so a
     // successful sign-in is reflected by the tree rebuilding. On failure the
     // error is already in auth.errorMessage and renders inline below.
+  }
+
+  Future<void> _signInWithGoogle() async {
+    final auth = context.read<AuthController>();
+    if (auth.status == AuthStatus.authenticating) return;
+    FocusScope.of(context).unfocus();
+    await auth.signInWithGoogle();
+    // As with _submit: AuthGate swaps the screen on success.
   }
 
   /// Only checks for an obviously malformed address. Whether the account
@@ -143,6 +154,9 @@ class _SignInScreenState extends State<SignInScreen> {
                               errorMessage: auth.errorMessage,
                               isBusy: isBusy,
                               onSubmit: _submit,
+                              onGoogle:
+                                  auth.canUseGoogle ? _signInWithGoogle : null,
+                              googleInFlight: auth.isGoogleInFlight,
                             ),
                             const SizedBox(height: 18),
                             Text(
@@ -221,6 +235,8 @@ class _FormCard extends StatelessWidget {
     required this.errorMessage,
     required this.isBusy,
     required this.onSubmit,
+    required this.onGoogle,
+    required this.googleInFlight,
   });
 
   final GlobalKey<FormState> formKey;
@@ -234,6 +250,10 @@ class _FormCard extends StatelessWidget {
   final String? errorMessage;
   final bool isBusy;
   final Future<void> Function() onSubmit;
+
+  /// Null hides the Google button (no Firebase config in this build).
+  final Future<void> Function()? onGoogle;
+  final bool googleInFlight;
 
   @override
   Widget build(BuildContext context) {
@@ -264,6 +284,16 @@ class _FormCard extends StatelessWidget {
             if (errorMessage != null) ...[
               _ErrorAlert(message: errorMessage!),
               const SizedBox(height: 16),
+            ],
+
+            if (onGoogle != null) ...[
+              _GoogleButton(
+                onPressed: isBusy ? null : onGoogle,
+                inFlight: googleInFlight,
+              ),
+              const SizedBox(height: 18),
+              const _OrDivider(),
+              const SizedBox(height: 18),
             ],
 
             _FieldLabel('Email address'),
@@ -344,7 +374,7 @@ class _FormCard extends StatelessWidget {
             ElevatedButton(
               onPressed: isBusy ? null : onSubmit,
               child:
-                  isBusy
+                  isBusy && !googleInFlight
                       ? const SizedBox(
                         height: 20,
                         width: 20,
@@ -416,6 +446,84 @@ class _FormCard extends StatelessWidget {
         ),
         duration: Duration(seconds: 4),
       ),
+    );
+  }
+}
+
+/// "Continue with Google": white with Google's four-colour mark, as on the
+/// website's login page.
+class _GoogleButton extends StatelessWidget {
+  const _GoogleButton({required this.onPressed, required this.inFlight});
+
+  final Future<void> Function()? onPressed;
+  final bool inFlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(48),
+        foregroundColor: colors.textMain,
+        side: BorderSide(color: colors.textMuted.withValues(alpha: 0.35)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.badge),
+        ),
+      ),
+      child:
+          inFlight
+              ? const SizedBox(
+                height: 20,
+                width: 20,
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              )
+              : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SvgPicture.asset(
+                    'assets/images/brand/google_g.svg',
+                    width: 18,
+                    height: 18,
+                  ),
+                  const SizedBox(width: 10),
+                  const Flexible(
+                    child: Text(
+                      'Continue with Google',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+    );
+  }
+}
+
+class _OrDivider extends StatelessWidget {
+  const _OrDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final line = Expanded(
+      child: Divider(color: colors.textMuted.withValues(alpha: 0.25)),
+    );
+    return Row(
+      children: [
+        line,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Text(
+            'or sign in with email',
+            style: TextStyle(color: colors.textMuted, fontSize: 12),
+          ),
+        ),
+        line,
+      ],
     );
   }
 }

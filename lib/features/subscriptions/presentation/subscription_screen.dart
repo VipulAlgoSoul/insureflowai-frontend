@@ -8,6 +8,8 @@ import '../../auth/presentation/auth_controller.dart';
 import '../domain/entitlements.dart';
 import '../domain/subscription.dart';
 import '../domain/subscription_plan.dart';
+import '../domain/usage_allowance.dart';
+import 'allowance_meter.dart';
 import 'plan_badge.dart';
 import 'subscription_controller.dart';
 
@@ -165,7 +167,12 @@ class _CurrentPlanCard extends StatelessWidget {
             ),
           ],
 
-          if (usage != null) ...[
+          if (usage?.allowance case final allowance?) ...[
+            const SizedBox(height: 18),
+            Divider(color: colors.border, height: 1),
+            const SizedBox(height: 14),
+            _AllowanceSection(allowance: allowance),
+          ] else if (usage != null) ...[
             const SizedBox(height: 18),
             Divider(color: colors.border, height: 1),
             const SizedBox(height: 14),
@@ -216,6 +223,82 @@ class _CurrentPlanCard extends StatelessWidget {
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', //
     ];
     return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+}
+
+/// "This month" on the current plan card: the allowance meters, when it
+/// resets, and one plain sentence when something is paused or nearly used
+/// up. Facts only; no call to upgrade (see [SubscriptionScreen]).
+class _AllowanceSection extends StatelessWidget {
+  const _AllowanceSection({required this.allowance});
+
+  final UsageAllowance allowance;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final reset = allowance.resetsOn;
+    final status = allowanceStatusLine(allowance);
+    final exhausted = [
+      allowance.tokens,
+      allowance.documents,
+      allowance.quotes,
+    ].any((i) => i?.state == AllowanceState.exhausted);
+    final tone = exhausted ? colors.danger : colors.warning;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'This month',
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Spacer(),
+            if (reset != null)
+              Text(
+                'Resets ${formatDayMonth(reset)}',
+                style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+              ),
+          ],
+        ),
+        if (status != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: tone.withValues(alpha: 0.10),
+              border: Border.all(color: tone.withValues(alpha: 0.30)),
+              borderRadius: BorderRadius.circular(AppRadius.badge),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.data_usage_rounded, size: 17, color: tone),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    status,
+                    style: TextStyle(
+                      color: colors.textMain,
+                      fontSize: 12.3,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 2),
+        AllowanceMeters(allowance: allowance),
+      ],
+    );
   }
 }
 

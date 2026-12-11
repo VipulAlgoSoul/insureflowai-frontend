@@ -48,7 +48,19 @@ class ApiClient {
   /// Called when the refresh token is rejected, i.e. the session is
   /// unrecoverable and the user must sign in again. [AuthController] listens
   /// so the UI can drop straight back to the sign-in screen from anywhere.
-  VoidCallback? onSessionExpired;
+  ///
+  /// The argument is the server's reason when it gave one worth showing
+  /// (password sign-in switched off), otherwise null.
+  void Function(String? reason)? onSessionExpired;
+
+  /// Called when any call answers `403 {"code": "profile_incomplete"}`:
+  /// the user must complete their profile before anything else works.
+  /// [AuthController] listens and the app shows the profile screen.
+  VoidCallback? onProfileIncomplete;
+
+  /// The server's message when the last refresh was refused for a reason
+  /// the user should see; read once by the session-expired path.
+  String? _refreshRefusal;
 
   /// In-flight refresh, shared so a burst of parallel 401s triggers exactly
   /// one refresh call instead of one per request (which, with rotation on,
@@ -59,6 +71,7 @@ class ApiClient {
   /// how a token is obtained in the first place.
   static const _unauthenticatedPaths = {
     AppConfig.login,
+    AppConfig.googleSignIn,
     AppConfig.tokenRefresh,
     // Signing out sends the refresh token in the body; an expired access
     // token must not set off a refresh (which would rotate it) first.
@@ -94,6 +107,12 @@ class ApiClient {
         options.extra['ifa_retried'] != true;
 
     if (!isRetryable401) {
+      if (status == 403 && !_isUnauthenticatedPath(options.path)) {
+        final data = err.response?.data;
+        if (data is Map && data['code'] == ApiException.profileIncompleteCode) {
+          onProfileIncomplete?.call();
+        }
+      }
       return handler.next(err);
     }
 
@@ -101,7 +120,9 @@ class ApiClient {
     if (!refreshed) {
       // Refresh token gone or rejected -> the session is over.
       await _tokenStore.clear();
-      onSessionExpired?.call();
+      final reason = _refreshRefusal;
+      _refreshRefusal = null;
+      onSessionExpired?.call(reason);
       return handler.next(err);
     }
 
@@ -167,7 +188,12 @@ class ApiClient {
         await _tokenStore.saveAccessToken(access);
       }
       return true;
-    } on DioException {
+    } on DioException catch (e) {
+      // Password sign-in switched off: a session that came from a password
+      // can no longer refresh (a Google one can), and the user should be
+      // told why.
+      final refusal = ApiException.fromDio(e);
+      if (refusal.isPasswordLoginDisabled) _refreshRefusal = refusal.message;
       return false;
     }
   }

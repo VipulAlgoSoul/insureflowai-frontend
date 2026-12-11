@@ -4,6 +4,7 @@ import 'package:insureflowai/core/network/api_exception.dart';
 import 'package:insureflowai/core/theme/app_theme.dart';
 import 'package:insureflowai/core/theme/theme_controller.dart';
 import 'package:insureflowai/features/auth/data/auth_repository.dart';
+import 'package:insureflowai/features/auth/data/google_identity.dart';
 import 'package:insureflowai/features/auth/domain/app_user.dart';
 import 'package:insureflowai/features/auth/presentation/auth_controller.dart';
 import 'package:insureflowai/features/auth/presentation/sign_in_screen.dart';
@@ -42,8 +43,24 @@ class _StubAuthRepository implements AuthRepository {
     return _user;
   }
 
+  String? lastGoogleToken;
+
+  @override
+  Future<AppUser> signInWithGoogle(String firebaseIdToken) async {
+    lastGoogleToken = firebaseIdToken;
+    if (error != null) throw error!;
+    return _user;
+  }
+
   @override
   Future<AppUser> fetchProfile() async => _user;
+
+  @override
+  Future<AppUser> updateProfile(Map<String, String> fields) =>
+      throw UnimplementedError();
+
+  @override
+  Future<bool> profileRequired() async => false;
 
   @override
   Future<void> signOut() async {}
@@ -67,13 +84,36 @@ Widget _wrap(AuthController controller) {
 /// still `restoring`, which is never the case behind AuthGate.
 Future<AuthController> _pumpSignIn(
   WidgetTester tester,
-  AuthRepository repository,
-) async {
-  final controller = AuthController(repository: repository);
+  AuthRepository repository, {
+  GoogleIdentity google = const UnavailableGoogleIdentity(),
+}) async {
+  final controller = AuthController(
+    repository: repository,
+    googleIdentity: google,
+  );
   await controller.restoreSession();
   await tester.pumpWidget(_wrap(controller));
   await tester.pumpAndSettle();
   return controller;
+}
+
+class _FakeGoogle implements GoogleIdentity {
+  _FakeGoogle({this.failure});
+
+  final Exception? failure;
+  int signOuts = 0;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<String> firebaseIdToken() async {
+    if (failure != null) throw failure!;
+    return 'firebase-id-token';
+  }
+
+  @override
+  Future<void> signOut() async => signOuts++;
 }
 
 void main() {
@@ -219,6 +259,90 @@ void main() {
     final button = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
     expect(button.onPressed, isNull);
   });
+  group('Continue with Google', () {
+    testWidgets('is hidden without Firebase', (tester) async {
+      await _pumpSignIn(tester, _StubAuthRepository());
+      expect(find.text('Continue with Google'), findsNothing);
+      expect(find.text('or sign in with email'), findsNothing);
+    });
+
+    testWidgets('signs in with the Firebase token', (tester) async {
+      final repo = _StubAuthRepository();
+      final controller = await _pumpSignIn(tester, repo, google: _FakeGoogle());
+      expect(find.text('or sign in with email'), findsOneWidget);
+
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      expect(repo.lastGoogleToken, 'firebase-id-token');
+      expect(controller.status, AuthStatus.signedIn);
+      expect(repo.signInCalls, 0);
+    });
+
+    testWidgets('closing the picker shows no error', (tester) async {
+      final repo = _StubAuthRepository();
+      final controller = await _pumpSignIn(
+        tester,
+        repo,
+        google: _FakeGoogle(failure: const GoogleSignInCancelled()),
+      );
+
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      expect(controller.status, AuthStatus.signedOut);
+      expect(controller.errorMessage, isNull);
+      expect(repo.lastGoogleToken, isNull);
+    });
+
+    testWidgets('shows the server refusal and forgets the Google account', (
+      tester,
+    ) async {
+      final google = _FakeGoogle();
+      await _pumpSignIn(
+        tester,
+        _StubAuthRepository(
+          error: const ApiException(
+            message: 'Admin accounts sign in with their password.',
+            kind: ApiErrorKind.forbidden,
+            statusCode: 403,
+          ),
+        ),
+        google: google,
+      );
+
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Admin accounts sign in with their password.'),
+        findsOneWidget,
+      );
+      expect(google.signOuts, 1);
+    });
+
+    testWidgets('a 404 says Google sign-in is not available', (tester) async {
+      await _pumpSignIn(
+        tester,
+        _StubAuthRepository(
+          error: const ApiException(
+            message: 'Not found.',
+            kind: ApiErrorKind.notFound,
+            statusCode: 404,
+          ),
+        ),
+        google: _FakeGoogle(),
+      );
+
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Google sign-in is not available right now.'),
+        findsOneWidget,
+      );
+    });
+  });
 }
 
 class _SlowAuthRepository implements AuthRepository {
@@ -231,7 +355,17 @@ class _SlowAuthRepository implements AuthRepository {
   Future.any([]);
 
   @override
+  Future<AppUser> signInWithGoogle(String firebaseIdToken) => Future.any([]);
+
+  @override
   Future<AppUser> fetchProfile() async => _user;
+
+  @override
+  Future<AppUser> updateProfile(Map<String, String> fields) =>
+      throw UnimplementedError();
+
+  @override
+  Future<bool> profileRequired() async => false;
 
   @override
   Future<void> signOut() async {}

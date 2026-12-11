@@ -53,3 +53,10 @@ android {
 flutter {
     source = "../.."
 }
+
+// Google sign-in: the Firebase config (Firebase console -> Project settings ->
+// the com.insureflowai.app Android app). Without it the app still builds and
+// the "Continue with Google" button stays hidden.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
