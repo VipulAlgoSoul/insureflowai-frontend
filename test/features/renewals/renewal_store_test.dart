@@ -32,15 +32,18 @@ ParsedRenewal _policy(
   gstPaise: 18000,
 );
 
-ParsedRegister _register(List<ParsedRenewal> rows, {int month = 12, int year = 2026}) =>
-    ParsedRegister(
-      month: DateTime.utc(year, month),
-      rows: rows,
-      skipped: 0,
-      warnings: const [],
-      partyCode: 'AG12345678',
-      partyName: 'Sample Agent',
-    );
+ParsedRegister _register(
+  List<ParsedRenewal> rows, {
+  int month = 12,
+  int year = 2026,
+}) => ParsedRegister(
+  month: DateTime.utc(year, month),
+  rows: rows,
+  skipped: 0,
+  warnings: const [],
+  partyCode: 'AG12345678',
+  partyName: 'Sample Agent',
+);
 
 void main() {
   late RenewalStore store;
@@ -114,11 +117,11 @@ void main() {
     store.replaceMonth(_register([_policy('A')]), fileName: 'dec', now: _now);
     final id = store.month('2026-12').single.id;
     store.setStatus(id, RenewalStatus.lost, now: _now);
-    expect(store.setStatus(id, RenewalStatus.draft, now: _now)!.status, 'pending');
     expect(
-      () => store.setStatus(id, 'paid', now: _now),
-      throwsArgumentError,
+      store.setStatus(id, RenewalStatus.draft, now: _now)!.status,
+      'pending',
     );
+    expect(() => store.setStatus(id, 'paid', now: _now), throwsArgumentError);
   });
 
   test('ended months are deleted; clear removes everything', () {
@@ -133,5 +136,39 @@ void main() {
     store.clear();
     expect(store.all(), isEmpty);
     expect(store.registers(), isEmpty);
+  });
+
+  group('findInRegister (LashwanaAI document card)', () {
+    List<RenewalRow> rows() {
+      store.replaceMonth(
+        _register([
+          _policy('7624-0131 2501 0001', name: 'Ravi Kumar'),
+          _policy('B', name: 'Other Person'),
+        ]),
+        fileName: 'dec.xlsx',
+        now: _now,
+      );
+      return store.all();
+    }
+
+    test('matches the policy number ignoring spaces, dashes and case', () {
+      final hit = findInRegister(rows(), policyNumber: '762401312501 0001');
+      expect(hit?.clientName, 'Ravi Kumar');
+    });
+
+    test('matches the registration when the policy number differs', () {
+      final hit = findInRegister(
+        rows(),
+        policyNumber: 'NOT-THERE',
+        registrationNo: 'kl-07-ab-1234',
+      );
+      expect(hit, isNotNull);
+    });
+
+    test('blank numbers or no match give nothing', () {
+      expect(findInRegister(rows()), isNull);
+      expect(findInRegister(rows(), policyNumber: 'ZZZ'), isNull);
+      expect(findInRegister(const [], policyNumber: 'B'), isNull);
+    });
   });
 }

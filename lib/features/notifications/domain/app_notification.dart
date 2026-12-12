@@ -21,7 +21,8 @@ class AppNotification {
 
   final int id;
 
-  /// `usage` (plan allowance warnings), `renewal_due`, `system`, ...
+  /// `usage` (plan allowance warnings), `system`, ... (`renewal_due` is
+  /// no longer sent: renewals are on the phone only).
   final String type;
   final String title;
   final String message;

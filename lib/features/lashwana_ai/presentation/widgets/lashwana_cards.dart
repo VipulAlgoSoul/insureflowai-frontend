@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../core/data/paged.dart';
 import '../../../../core/format/money.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../auth/presentation/auth_controller.dart';
 import '../../../quotes/data/quotes_repository.dart';
 import '../../../quotes/domain/quote.dart';
 import '../../../quotes/presentation/quote_detail_screen.dart';
 import '../../../quotes/presentation/quotes_controller.dart';
+import '../../../renewals/data/renewal_register.dart';
+import '../../../renewals/domain/renewal.dart';
 import '../../domain/lashwana_models.dart';
 import 'lashwana_brand.dart';
 import 'lashwana_quote_form.dart';
@@ -34,7 +36,6 @@ class LashwanaCardView extends StatelessWidget {
     DocumentCard c => _DocumentCardView(c),
     PremiumCard c => _PremiumCardView(c, onSend: onSend),
     QuoteSavedCard c => _QuoteSavedView(c),
-    RenewalsCard c => _RenewalsView(c, onSend: onSend),
     QuoteFormCard c => LashwanaQuoteForm(
       key: ObjectKey(c),
       card: c,
@@ -143,12 +144,49 @@ class _FactGrid extends StatelessWidget {
   }
 }
 
-class _DocumentCardView extends StatelessWidget {
+/// The agent's own register entry for [card]'s policy, read on the phone;
+/// null for non-agents, when nothing matches, or if the register can't be
+/// opened (the card simply shows no register line).
+Future<RenewalRow?> _registerMatch(
+  BuildContext context,
+  DocumentCard card,
+) async {
+  if (card.policyNumber.isEmpty && card.registrationNumber.isEmpty) return null;
+  final user = context.read<AuthController?>()?.user;
+  final register = context.read<RenewalRegister?>();
+  if (user == null || !user.role.isAgent || register == null) return null;
+  try {
+    final store = await register.storeFor(user.id);
+    return findInRegister(
+      store.all(),
+      policyNumber: card.policyNumber,
+      registrationNo: card.registrationNumber,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+class _DocumentCardView extends StatefulWidget {
   const _DocumentCardView(this.card);
   final DocumentCard card;
 
   @override
+  State<_DocumentCardView> createState() => _DocumentCardViewState();
+}
+
+class _DocumentCardViewState extends State<_DocumentCardView> {
+  late final Future<RenewalRow?> _match;
+
+  @override
+  void initState() {
+    super.initState();
+    _match = _registerMatch(context, widget.card);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final card = widget.card;
     final colors = context.colors;
     return _Shell(
       child: Column(
@@ -171,25 +209,33 @@ class _DocumentCardView extends StatelessWidget {
             const SizedBox(height: 10),
             _FactGrid(card.rows),
           ],
-          if (card.renewalClient case final client?) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Icon(
-                  Icons.autorenew,
-                  size: 14,
-                  color: LashwanaBrand.online,
+          FutureBuilder<RenewalRow?>(
+            future: _match,
+            builder: (context, snap) {
+              final row = snap.data;
+              if (row == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.autorenew,
+                      size: 14,
+                      color: LashwanaBrand.online,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        'In your renewal register (${row.clientName}, '
+                        '${RenewalStatus.label(row.status)})',
+                        style: TextStyle(fontSize: 11, color: colors.textMuted),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    'In your renewal register ($client)',
-                    style: TextStyle(fontSize: 11, color: colors.textMuted),
-                  ),
-                ),
-              ],
-            ),
-          ],
+              );
+            },
+          ),
         ],
       ),
     );
@@ -418,90 +464,6 @@ class _QuoteSavedView extends StatelessWidget {
               label: const Text('Open quote & share PDF'),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RenewalsView extends StatelessWidget {
-  const _RenewalsView(this.card, {required this.onSend});
-  final RenewalsCard card;
-  final ValueChanged<String> onSend;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return _Shell(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${card.title} · ${card.total}',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: colors.textMain,
-            ),
-          ),
-          const SizedBox(height: 6),
-          for (final r in card.items)
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap:
-                  () => onSend(
-                    'Price the renewal for ${r.clientName}'
-                    '${r.registrationNo.isEmpty ? '' : ' (${r.registrationNo})'}'
-                    ', policy ${r.policyNumber}',
-                  ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            r.clientName,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: colors.textMain,
-                            ),
-                          ),
-                          Text(
-                            [
-                              if (r.registrationNo.isNotEmpty) r.registrationNo,
-                              if (r.productName.isNotEmpty) r.productName,
-                            ].join(' · '),
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: colors.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _Tag(
-                      LashwanaTag(
-                        r.daysLeft < 0
-                            ? '${-r.daysLeft}d overdue'
-                            : r.daysLeft == 0
-                            ? 'Today'
-                            : '${formatDay(r.expiryDate)} · ${r.daysLeft}d',
-                        r.daysLeft <= 7 ? 'danger' : 'warning',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          if (card.total > card.items.length)
-            Text(
-              '+${card.total - card.items.length} more in the Renewals tab',
-              style: TextStyle(fontSize: 11, color: colors.textMuted),
-            ),
         ],
       ),
     );

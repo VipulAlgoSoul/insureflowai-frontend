@@ -88,7 +88,6 @@ sealed class LashwanaCard {
       'document' => DocumentCard.fromJson(j),
       'premium' => PremiumCard.fromJson(j),
       'quote_saved' => QuoteSavedCard.fromJson(j),
-      'renewals' => RenewalsCard.fromJson(j),
       'quote_form' => QuoteFormCard.fromJson(j),
       _ => null,
     };
@@ -106,11 +105,12 @@ class DocumentCard extends LashwanaCard {
     required this.tags,
     required this.rows,
     required this.summary,
-    this.renewalClient,
+    this.policyNumber = '',
+    this.registrationNumber = '',
   });
 
   factory DocumentCard.fromJson(Map<String, dynamic> j) {
-    final match = j['renewal_match'];
+    final keys = j['match_keys'];
     return DocumentCard(
       fileName: asString(j['file_name']),
       tags: [
@@ -122,7 +122,9 @@ class DocumentCard extends LashwanaCard {
           LabelValue(asString(r['label']), asString(r['value'])),
       ],
       summary: asString(j['summary']),
-      renewalClient: match is Map ? asString(match['client_name']) : null,
+      policyNumber: keys is Map ? asString(keys['policy_number']) : '',
+      registrationNumber:
+          keys is Map ? asString(keys['registration_number']) : '',
     );
   }
 
@@ -130,7 +132,12 @@ class DocumentCard extends LashwanaCard {
   final List<LashwanaTag> tags;
   final List<LabelValue> rows;
   final String summary;
-  final String? renewalClient;
+
+  /// What the document says, for looking the policy up in the agent's own
+  /// register. The register is only on the phone, so the server sends the
+  /// numbers and the app does the matching.
+  final String policyNumber;
+  final String registrationNumber;
 }
 
 class PremiumCard extends LashwanaCard {
@@ -215,54 +222,6 @@ class QuoteSavedCard extends LashwanaCard {
   final String customerName;
   final String mobile;
   final double totalPremium;
-}
-
-class RenewalItem {
-  const RenewalItem({
-    required this.clientName,
-    required this.policyNumber,
-    required this.registrationNo,
-    required this.productName,
-    required this.expiryDate,
-    required this.daysLeft,
-    required this.status,
-  });
-
-  factory RenewalItem.fromJson(Map<String, dynamic> j) => RenewalItem(
-    clientName: asString(j['client_name']),
-    policyNumber: asString(j['policy_number']),
-    registrationNo: asString(j['registration_no']),
-    productName: asString(j['product_name']),
-    expiryDate: asDate(j['expiry_date']),
-    daysLeft: asInt(j['days_left']) ?? 0,
-    status: asString(j['status']),
-  );
-
-  final String clientName;
-  final String policyNumber;
-  final String registrationNo;
-  final String productName;
-  final DateTime? expiryDate;
-  final int daysLeft;
-  final String status;
-}
-
-class RenewalsCard extends LashwanaCard {
-  const RenewalsCard({
-    required this.title,
-    required this.total,
-    required this.items,
-  });
-
-  factory RenewalsCard.fromJson(Map<String, dynamic> j) => RenewalsCard(
-    title: asString(j['title']),
-    total: asInt(j['total']) ?? 0,
-    items: [for (final i in _maps(j['items'])) RenewalItem.fromJson(i)],
-  );
-
-  final String title;
-  final int total;
-  final List<RenewalItem> items;
 }
 
 /// Messages are numbered on the phone: the server keeps no chat, so it has

@@ -3,8 +3,9 @@ import 'dart:ui' show Color;
 import '../../../core/data/paged.dart';
 
 /// The renewal register lives on the phone only (VIDHUL, 11 Dec 2026): the
-/// server no longer stores, reads or serves policyholder registers
-/// (`RENEWALS_SUSPENDED`). The rules below are the server's, moved here:
+/// server no longer stores, reads or serves policyholder registers (its
+/// renewals app and tables were removed, 12 Dec 2026). The rules below are
+/// the server's, moved here:
 /// `apps/renewals/selectors.py` (urgency, counts, search, order, WhatsApp
 /// text) and `services/status_workflow.py` (statuses).
 
@@ -32,6 +33,34 @@ abstract final class RenewalStatus {
           .firstWhere((c) => c.value == s, orElse: () => Choice(s, s))
           .label;
 }
+
+/// The register row for a policy a document names, matched on the policy
+/// number or the vehicle registration, ignoring spaces, dashes and case (as
+/// the server matched before the register moved to the phone). The latest
+/// expiry wins when a policy is in more than one month; null when nothing
+/// matches or both numbers are blank.
+RenewalRow? findInRegister(
+  Iterable<RenewalRow> rows, {
+  String policyNumber = '',
+  String registrationNo = '',
+}) {
+  final policy = _compact(policyNumber);
+  final reg = _compact(registrationNo);
+  if (policy.isEmpty && reg.isEmpty) return null;
+  RenewalRow? best;
+  for (final r in rows) {
+    final hit =
+        (policy.isNotEmpty && _compact(r.policyNumber) == policy) ||
+        (reg.isNotEmpty && _compact(r.registrationNo) == reg);
+    if (hit && (best == null || r.expiryDate.isAfter(best.expiryDate))) {
+      best = r;
+    }
+  }
+  return best;
+}
+
+String _compact(String s) =>
+    s.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
 
 /// A date without a time, so day counts never drift across midnight or a
 /// daylight-saving change.
@@ -123,7 +152,12 @@ class RenewalRow {
   String get displayName {
     final text = clientName.replaceAll(RegExp(r'\s+'), ' ').trim();
     final stripped =
-        text.replaceFirst(RegExp(r'^(?:mr|mrs|ms|miss)\.?\s+', caseSensitive: false), '').trim();
+        text
+            .replaceFirst(
+              RegExp(r'^(?:mr|mrs|ms|miss)\.?\s+', caseSensitive: false),
+              '',
+            )
+            .trim();
     return stripped.isEmpty ? text : stripped;
   }
 
@@ -227,7 +261,12 @@ Map<String, int> renewalKpis(Iterable<RenewalRow> thisMonth, DateTime today) {
     if (d > 7 && d <= 30) nearing++;
     if (r.status == RenewalStatus.contacted) sent++;
   }
-  return {'total': total, 'critical': critical, 'nearing': nearing, 'sent': sent};
+  return {
+    'total': total,
+    'critical': critical,
+    'nearing': nearing,
+    'sent': sent,
+  };
 }
 
 /// One month's rows as the register shows them (`renewals_for_agent`): due

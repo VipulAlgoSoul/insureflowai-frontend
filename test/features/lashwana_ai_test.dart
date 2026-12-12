@@ -289,9 +289,16 @@ void main() {
           {'label': 'Reg. no.', 'value': 'MH12AB1234'},
         ],
         'summary': 'A private car policy.',
-        'renewal_match': {'client_name': 'Ravi Kumar'},
+        'match_keys': {
+          'policy_number': '76240131250100000001',
+          'registration_number': 'MH12AB1234',
+        },
       });
-      expect((card as DocumentCard).renewalClient, 'Ravi Kumar');
+      card as DocumentCard;
+      expect(card.policyNumber, '76240131250100000001');
+      expect(card.registrationNumber, 'MH12AB1234');
+      // A renewals list card is no longer sent; an old one is skipped.
+      expect(LashwanaCard.fromJson({'type': 'renewals', 'items': []}), isNull);
     });
   });
 
