@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/ocr/device_document_reader.dart';
 import '../../../core/ocr/document_picker.dart';
+import '../../../core/privacy/pii_redactor.dart';
 import '../data/lashwana_repository.dart';
 import '../domain/lashwana_models.dart';
 
@@ -19,18 +20,26 @@ enum LashwanaView { closed, open, minimised }
 ///
 /// Documents are read on this phone ([DocumentReader]); only their text, or
 /// small page images when the text could not be read, is sent for analysis.
+/// The text goes through [PiiRedactor] first: the client's name, address,
+/// phone, email, PAN and Aadhaar are replaced on the phone, so neither the
+/// server nor the AI model sees them. [clientNames] (the agent's renewal
+/// register, on this phone) helps it find names. Page images are sent as
+/// they are; they are only used when the phone could not read the text.
 class LashwanaController extends ChangeNotifier {
   LashwanaController({
     required LashwanaRepository repository,
     DocumentReader? reader,
     DocumentPicker? picker,
+    Future<Iterable<String>> Function(int userId)? clientNames,
   }) : _repo = repository,
+       _clientNames = clientNames,
        _reader = reader ?? const DeviceDocumentReader(),
        _picker = picker ?? DocumentPicker();
 
   final LashwanaRepository _repo;
   final DocumentReader _reader;
   final DocumentPicker _picker;
+  final Future<Iterable<String>> Function(int userId)? _clientNames;
 
   /// Pages read from one PDF for the chat.
   static const maxPages = 6;
@@ -219,11 +228,45 @@ class LashwanaController extends ChangeNotifier {
           kind: ApiErrorKind.validation,
         );
       }
+      final redaction = PiiRedactor(
+        knownNames: await _registerNames(),
+      ).redact(reading.text);
       _busyLabel = 'Working out what it is…';
       notifyListeners();
-      return _repo.sendDocument(conversation, doc: doc, reading: reading);
+      final turn = await _repo.sendDocument(
+        conversation,
+        doc: doc,
+        reading: reading.withText(redaction.text),
+      );
+      return redaction.changed ? _markRemoved(turn, redaction.summary) : turn;
     });
   }
+
+  /// The client names in the agent's register on this phone; none if it
+  /// cannot be opened (the document is still cleaned by its labels).
+  Future<Iterable<String>> _registerNames() async {
+    final owner = _ownerId;
+    final names = _clientNames;
+    if (owner == null || names == null) return const [];
+    try {
+      return await names(owner);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Notes on the uploaded document's bubble what the phone took out.
+  static LashwanaTurn _markRemoved(LashwanaTurn turn, String summary) =>
+      LashwanaTurn(
+        conversation: turn.conversation,
+        messages: [
+          for (final m in turn.messages)
+            if (m.isUser && m.attachment != null)
+              m.withAttachment(m.attachment!.withRemoved(summary))
+            else
+              m,
+        ],
+      );
 
   /// Reads the locked PDF again with [password].
   Future<void> submitPassword(String password) async {

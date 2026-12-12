@@ -31,7 +31,12 @@ enum LashwanaRole { user, assistant }
 
 /// A document the agent attached to a message.
 class LashwanaAttachment {
-  const LashwanaAttachment({required this.name, this.pages, this.readBy});
+  const LashwanaAttachment({
+    required this.name,
+    this.pages,
+    this.readBy,
+    this.removed = '',
+  });
 
   factory LashwanaAttachment.fromJson(Map<String, dynamic> j) =>
       LashwanaAttachment(
@@ -44,6 +49,17 @@ class LashwanaAttachment {
   final int? pages;
   final String? readBy;
 
+  /// What the phone took out before sending ("2 names, 1 phone number");
+  /// empty when nothing was found. Set on the phone, never by the server.
+  final String removed;
+
+  LashwanaAttachment withRemoved(String removed) => LashwanaAttachment(
+    name: name,
+    pages: pages,
+    readBy: readBy,
+    removed: removed,
+  );
+
   String get meta {
     final p = pages;
     final pageText = p == null || p == 0 ? '' : '$p page${p == 1 ? '' : 's'}';
@@ -51,7 +67,13 @@ class LashwanaAttachment {
       'pdf_text' || 'ocr' => 'read on this phone',
       _ => '',
     };
-    return ['Document', pageText, read].where((s) => s.isNotEmpty).join(' · ');
+    final privacy = removed.isEmpty ? '' : 'personal details removed';
+    return [
+      'Document',
+      pageText,
+      read,
+      privacy,
+    ].where((s) => s.isNotEmpty).join(' · ');
   }
 }
 
@@ -286,6 +308,17 @@ class LashwanaMessage {
   final bool pending;
 
   bool get isUser => role == LashwanaRole.user;
+
+  LashwanaMessage withAttachment(LashwanaAttachment? attachment) =>
+      LashwanaMessage(
+        id: id,
+        role: role,
+        text: text,
+        cards: cards,
+        suggestions: suggestions,
+        attachment: attachment,
+        pending: pending,
+      );
 }
 
 /// One choice on a form field. [when] hides it unless every named field
