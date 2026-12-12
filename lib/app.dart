@@ -121,9 +121,8 @@ class InsureFlowApp extends StatelessWidget {
                 // document before it is sent; the register stays here.
                 clientNames:
                     (userId) async => [
-                      for (final row in (await renewalRegister.storeFor(
-                        userId,
-                      )).all())
+                      for (final row
+                          in (await renewalRegister.storeFor(userId)).all())
                         row.clientName,
                     ],
               ),
@@ -154,8 +153,34 @@ class InsureFlowApp extends StatelessWidget {
 ///
 /// This is the only place that decision is made - no screen pushes or pops to
 /// log a user in or out, they just change [AuthController.status].
-class AuthGate extends StatelessWidget {
+class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  /// Coming back to the app re-reads the profile, so a plan changed on the
+  /// website or by the admin shows without signing out and in.
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: () {
+      final auth = context.read<AuthController>();
+      if (auth.isSignedIn) auth.refreshUser();
+    },
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle; // start listening
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

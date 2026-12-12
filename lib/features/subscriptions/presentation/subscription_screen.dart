@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/brand_mark.dart';
@@ -12,14 +13,17 @@ import '../domain/usage_allowance.dart';
 import 'allowance_meter.dart';
 import 'plan_badge.dart';
 import 'subscription_controller.dart';
+import 'web_plans.dart';
 
 /// Shows the user's current plan and what each plan includes.
 ///
-/// Scope note: this reads state, it does not sell. Plans are bought on the
-/// website (backend apps/billing, Razorpay). Google Play and the App Store
-/// require their own billing for in-app purchases of features, so the app
-/// deliberately has no checkout and no link or wording pointing to the
-/// website's payment page. It shows the plan, its status and dates.
+/// Scope note: this does not sell. Plans are paid for only on the website
+/// (backend apps/billing, Razorpay); the app has no checkout. When
+/// [AppConfig.webPlans] is on (the APK shared directly), it says so and each
+/// paid plan has "Choose on website", which opens the website's plans page
+/// with that plan highlighted ([WebPlans]). Google Play forbids links to
+/// another way to pay, so a Play build turns that off and shows plan details
+/// only. Pull down to re-read the plan after paying.
 class SubscriptionScreen extends StatefulWidget {
   const SubscriptionScreen({super.key});
 
@@ -31,11 +35,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   @override
   void initState() {
     super.initState();
+    // Re-read the profile too: the plan may have changed on the website or
+    // in the admin since the app started.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final user = context.read<AuthController>().user;
-      if (user == null) return;
-      context.read<SubscriptionController>().load(planFromProfile: user.plan);
+      if (mounted) _refresh(context);
     });
   }
 
@@ -54,46 +57,71 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-        children: [
-          _CurrentPlanCard(controller: controller),
-          const SizedBox(height: 22),
-          Text(
-            'Plans',
-            style: TextStyle(
-              color: colors.textMain,
-              fontSize: 15.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Plan changes are handled by your administrator for now.',
-            style: TextStyle(color: colors.textMuted, fontSize: 12.3),
-          ),
-          const SizedBox(height: 12),
-          // The admin's plans when the server sent them; otherwise the
-          // built-in list, so the screen still says something offline.
-          if (controller.plans.isNotEmpty)
-            for (final details in controller.plans) ...[
-              _PlanCard(
-                plan: details.plan,
-                details: details,
-                isCurrent: details.plan == currentPlan,
+      body: RefreshIndicator(
+        onRefresh: () => _refresh(context),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+          children: [
+            _CurrentPlanCard(controller: controller),
+            const SizedBox(height: 22),
+            Text(
+              'Plans',
+              style: TextStyle(
+                color: colors.textMain,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w600,
               ),
-              const SizedBox(height: 10),
-            ]
-          else
-            for (final plan in SubscriptionPlan.values) ...[
-              _PlanCard(plan: plan, isCurrent: plan == currentPlan),
-              const SizedBox(height: 10),
-            ],
-        ],
+            ),
+            const SizedBox(height: 8),
+            if (AppConfig.webPlans)
+              const WebPaymentNote()
+            else
+              Text(
+                'Plan changes are handled by your administrator for now.',
+                style: TextStyle(color: colors.textMuted, fontSize: 12.3),
+              ),
+            const SizedBox(height: 12),
+            // The admin's plans when the server sent them; otherwise the
+            // built-in list, so the screen still says something offline.
+            if (controller.plans.isNotEmpty)
+              for (final details in controller.plans) ...[
+                _PlanCard(
+                  plan: details.plan,
+                  details: details,
+                  isCurrent: details.plan == currentPlan,
+                ),
+                const SizedBox(height: 10),
+              ]
+            else
+              for (final plan in SubscriptionPlan.values) ...[
+                _PlanCard(plan: plan, isCurrent: plan == currentPlan),
+                const SizedBox(height: 10),
+              ],
+          ],
+        ),
       ),
     );
   }
+
+  /// After paying on the website: the server has the new plan.
+  Future<void> _refresh(BuildContext context) async {
+    final auth = context.read<AuthController>();
+    final subscriptions = context.read<SubscriptionController>();
+    await auth.refreshUser();
+    final user = auth.user;
+    if (user != null) await subscriptions.load(planFromProfile: user.plan);
+  }
 }
+
+/// Paid plans the user is not on get "Choose on website".
+bool _canChoose(SubscriptionPlan plan, bool isCurrent) =>
+    AppConfig.webPlans && !isCurrent && plan != SubscriptionPlan.basic;
+
+Widget _chooseButton(SubscriptionPlan plan, String name) => Padding(
+  padding: const EdgeInsets.only(top: 12),
+  child: ChooseOnWebsiteButton(planCode: plan.apiValue, planName: name),
+);
 
 class _CurrentPlanCard extends StatelessWidget {
   const _CurrentPlanCard({required this.controller});
@@ -139,6 +167,20 @@ class _CurrentPlanCard extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
+
+          if (subscription.adminOverride) ...[
+            const SizedBox(height: 12),
+            Text(
+              'This is an admin account, so it always has every Pro+ '
+              'feature. A plan set on it takes effect only for a regular '
+              'agent account.',
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12.3,
+                height: 1.4,
+              ),
+            ),
+          ],
 
           // Only rendered when the server actually told us. Nothing here is
           // invented - no endpoint means no renewal date, so no row.
@@ -394,6 +436,7 @@ class _PlanCard extends StatelessWidget {
                 ),
               ),
           ],
+          if (_canChoose(plan, isCurrent)) _chooseButton(plan, plan.label),
         ],
       ),
     );
@@ -655,6 +698,7 @@ class _AdminPlanCard extends StatelessWidget {
                   ),
             ],
           ),
+          if (_canChoose(d.plan, isCurrent)) _chooseButton(d.plan, d.name),
         ],
       ),
     );

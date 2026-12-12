@@ -17,6 +17,7 @@ class Subscription {
     this.priceLabel,
     this.usage,
     this.details,
+    this.adminOverride = false,
   });
 
   final SubscriptionPlan plan;
@@ -37,6 +38,11 @@ class Subscription {
   /// The plan as the superuser set it in the admin (name, limits, features),
   /// when the server sent it.
   final PlanDetails? details;
+
+  /// True when the server gives this account Pro+ whatever plan is set on
+  /// it: admin accounts and the ALWAYS_ADVANCED_EMAILS list. Changing the
+  /// account's plan then changes nothing the user can see.
+  final bool adminOverride;
 
   /// The name to show: the admin's (e.g. "Gold") when known.
   String get name => details?.name ?? plan.label;
@@ -67,6 +73,7 @@ class Subscription {
       renewsOn: date('renews_on'),
       endsOn: date('ends_on'),
       priceLabel: json['price_label'] as String?,
+      adminOverride: json['is_admin_override'] == true,
       usage:
           usageJson is Map
               ? SubscriptionUsage.fromJson(Map<String, dynamic>.from(usageJson))
