@@ -17,9 +17,14 @@ import 'auth_controller.dart';
 ///    says `profile_complete: false`. No way past it but Save or Sign out.
 ///  - editing: pushed from the account menu ([editing] true); pops on save.
 ///
-/// Every rule (agency code format and uniqueness, branch name characters,
-/// the two branch emails matching, phone format and uniqueness) is the
-/// server's, through `PATCH /api/v1/auth/profile/`; this screen only shows
+/// First and last name come first: the server's sign-up rule (required,
+/// letters, spaces, ' - . only, at most 50 characters), the same as the
+/// website's Settings page. A Google sign-up whose names Google did not
+/// send fills them in here.
+///
+/// Every rule (names, agency code format and uniqueness, branch name
+/// characters, the two branch emails matching, phone format and uniqueness)
+/// is the server's, through `PATCH /api/v1/auth/profile/`; this screen only shows
 /// its answers beside each field.
 class CompleteProfileScreen extends StatefulWidget {
   const CompleteProfileScreen({super.key, this.editing = false});
@@ -31,6 +36,8 @@ class CompleteProfileScreen extends StatefulWidget {
 }
 
 class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
+  late final TextEditingController _firstName;
+  late final TextEditingController _lastName;
   late final TextEditingController _branchEmail;
   late final TextEditingController _branchEmailConfirm;
   late final TextEditingController _branchName;
@@ -45,6 +52,8 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   void initState() {
     super.initState();
     final user = context.read<AuthController>().user;
+    _firstName = TextEditingController(text: user?.firstName ?? '');
+    _lastName = TextEditingController(text: user?.lastName ?? '');
     _branchEmail = TextEditingController(text: user?.branchEmail ?? '');
     _branchEmailConfirm = TextEditingController();
     // The web form pre-fills an empty profile from the old Branch row
@@ -57,6 +66,8 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
   @override
   void dispose() {
+    _firstName.dispose();
+    _lastName.dispose();
     _branchEmail.dispose();
     _branchEmailConfirm.dispose();
     _branchName.dispose();
@@ -76,6 +87,8 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
     final auth = context.read<AuthController>();
     final error = await auth.saveProfile({
+      'first_name': _firstName.text.trim(),
+      'last_name': _lastName.text.trim(),
       'branch_email': _branchEmail.text.trim(),
       'branch_email_confirm': _branchEmailConfirm.text.trim(),
       'branch_name': _branchName.text.trim(),
@@ -142,6 +155,34 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
             _Banner(message: _formError!),
             const SizedBox(height: 16),
           ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _Field(
+                  label: 'First name *',
+                  controller: _firstName,
+                  error: _fieldErrors['first_name'],
+                  enabled: !_saving,
+                  autofillHints: const [AutofillHints.givenName],
+                  capitalization: TextCapitalization.words,
+                  maxLength: 50,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _Field(
+                  label: 'Last name *',
+                  controller: _lastName,
+                  error: _fieldErrors['last_name'],
+                  enabled: !_saving,
+                  autofillHints: const [AutofillHints.familyName],
+                  capitalization: TextCapitalization.words,
+                  maxLength: 50,
+                ),
+              ),
+            ],
+          ),
           _Field(
             label: 'Branch email *',
             controller: _branchEmail,
