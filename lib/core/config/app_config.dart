@@ -48,6 +48,28 @@ class AppConfig {
 
   static String get apiRoot => '$baseUrl/api/v1';
 
+  /// Whether the app may send the user to the website to pay for a plan
+  /// (plans are paid only there, through Razorpay). On for the APK shared
+  /// directly. Google Play forbids in-app links to another way to pay, so a
+  /// Play build turns it off, leaving plan details without the link:
+  ///
+  /// ```
+  /// flutter build appbundle --dart-define=IFA_WEB_PLANS=false
+  /// ```
+  static const bool webPlans = bool.fromEnvironment(
+    'IFA_WEB_PLANS',
+    defaultValue: true,
+  );
+
+  /// The live website's plans page, with [planCode] (`pro`, `advanced`)
+  /// highlighted. Always [productionBaseUrl], even in a build talking to a
+  /// local server: payment only happens on the real website. Signed out, the
+  /// website asks to sign in and comes back.
+  static String webPlansUrl([String? planCode]) =>
+      planCode == null
+          ? '$productionBaseUrl/billing/plans/'
+          : '$productionBaseUrl/billing/plans/?plan=$planCode#plan-$planCode';
+
   /// Dev escape hatch: skip the sign-in screen and land straight on the app
   /// shell with a stub user.
   ///
