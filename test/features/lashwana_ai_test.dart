@@ -35,7 +35,7 @@ Map<String, dynamic> _greeting() => {
   'role': 'assistant',
   'text': "Hi Lash, I'm LashwanaAI.",
   'cards': <Object>[],
-  'suggestions': ['Calculate a Private Car premium'],
+  'suggestions': ['Calculate premium'],
   'attachment': null,
   'created_at': '2026-12-04T10:00:00+05:30',
 };
@@ -313,7 +313,7 @@ void main() {
         await c.open(userId: 1);
         expect(c.view, LashwanaView.open);
         expect(c.messages.single.text, startsWith('Hi Lash'));
-        expect(c.suggestions, ['Calculate a Private Car premium']);
+        expect(c.suggestions, ['Calculate premium']);
 
         await c.send('price my car');
         await c.send('thanks');
@@ -442,6 +442,42 @@ void main() {
       expect(c.messages.last.cards.single, isA<DocumentCard>());
     });
 
+    test('personal details are taken out on the phone before sending', () async {
+      final api = _client();
+      const read =
+          'POLICY SCHEDULE  Private Car  Registration No: MH12AB1234\n'
+          'Insured Name: PRIYA DESHMUKH\nMobile: 9822012345\n'
+          'Email: priya@example.com\nPolicy expiry 31/12/2026\n'
+          'Vehicle of Anil Rao';
+      final c = LashwanaController(
+        repository: LashwanaRepository(client: api),
+        reader: _FakeReader([_reading(text: read)]),
+        picker: _FakePicker(_policy),
+        clientNames: (userId) async => userId == 1 ? ['Anil Rao'] : const [],
+      );
+      await c.open(userId: 1);
+      await c.pickFile();
+
+      final body =
+          api.callsTo('POST', AppConfig.lashwanaDocuments).single.$4 as Map;
+      final sent = body['text'] as String;
+      for (final gone in [
+        'PRIYA',
+        '9822012345',
+        'priya@example.com',
+        'Anil Rao',
+      ]) {
+        expect(sent, isNot(contains(gone)), reason: gone);
+      }
+      expect(sent, contains('MH12AB1234'));
+      expect(sent, contains('Insured Name: [NAME]'));
+      expect(
+        c.messages[1].attachment!.meta,
+        'Document · 2 pages · read on this phone · personal details removed',
+      );
+      expect(c.messages[1].attachment!.removed, '2 names, 1 phone number, 1 email');
+    });
+
     test('unreadable text: small page images are sent instead', () async {
       final api = _client();
       final c = LashwanaController(
@@ -527,8 +563,9 @@ void main() {
 
       expect(find.text('LashwanaAI'), findsOneWidget);
       expect(find.text('Scan with camera'), findsOneWidget);
-      expect(find.text('Upload from files'), findsOneWidget);
-      expect(find.text('Calculate a Private Car premium'), findsOneWidget);
+      expect(find.text('Upload a file'), findsOneWidget);
+      expect(find.text('Calculate premium'), findsOneWidget);
+      expect(find.text('TRY ASKING'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), 'price my car');
       await tester.tap(find.bySemanticsLabel('Send'));
@@ -538,6 +575,40 @@ void main() {
       expect(find.text('₹9,382.62'), findsOneWidget);
       expect(find.text('Save as quote'), findsWidgets);
       expect(find.text('Scan with camera'), findsNothing);
+    });
+
+    testWidgets('the help button explains the chat and asks an example', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(430, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = _client();
+      final c = LashwanaController(repository: LashwanaRepository(client: api));
+      await c.open(userId: 1);
+      await tester.pumpWidget(_host(c));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.bySemanticsLabel('How to use LashwanaAI'));
+      await tester.pumpAndSettle();
+      expect(find.text('How to use LashwanaAI'), findsOneWidget);
+      expect(find.text('Calculate a premium'), findsOneWidget);
+      final privacy = find.textContaining('taken out before anything is sent');
+      await tester.scrollUntilVisible(
+        privacy,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(privacy, findsOneWidget);
+
+      final example = find.text('“What does Zero Dep cover?”');
+      await tester.ensureVisible(example);
+      await tester.pumpAndSettle();
+      await tester.tap(example);
+      await tester.pumpAndSettle();
+      expect(find.text('How to use LashwanaAI'), findsNothing);
+      final sent = api.callsTo('POST', AppConfig.lashwanaMessages).single.$4 as Map;
+      expect(sent['text'], 'What does Zero Dep cover?');
     });
 
     testWidgets('a quote form fills in, then sends its values', (tester) async {
