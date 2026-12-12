@@ -110,13 +110,21 @@ void main() {
     // web's source for it (Branch.display_name).
     expect(find.widgetWithText(TextField, 'Kochi Main'), findsNothing);
 
+    // The saved names are filled in and can be changed.
+    expect(find.text('First name *'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Flutter'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Tester'), findsOneWidget);
+
     final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), 'kochi@example.com');
-    await tester.enterText(fields.at(1), 'other@example.com');
-    await tester.enterText(fields.at(2), 'Kochi Main');
+    await tester.enterText(fields.at(0), 'Anu');
+    await tester.enterText(fields.at(2), 'kochi@example.com');
+    await tester.enterText(fields.at(3), 'other@example.com');
+    await tester.enterText(fields.at(4), 'Kochi Main');
     await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
     await tester.pumpAndSettle();
 
+    expect(repo.sent.single['first_name'], 'Anu');
+    expect(repo.sent.single['last_name'], 'Tester');
     expect(repo.sent.single['branch_email'], 'kochi@example.com');
     expect(repo.sent.single['branch_email_confirm'], 'other@example.com');
     expect(repo.sent.single['branch_name'], 'Kochi Main');
@@ -124,11 +132,58 @@ void main() {
     expect(find.text('The two branch emails do not match.'), findsOneWidget);
     expect(controller.needsProfile, isTrue);
 
-    await tester.enterText(fields.at(1), 'kochi@example.com');
+    await tester.enterText(fields.at(3), 'kochi@example.com');
     await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
     await tester.pumpAndSettle();
 
     expect(repo.sent, hasLength(2));
     expect(controller.needsProfile, isFalse);
   });
+
+  testWidgets('shows a name error from the server under the name', (
+    tester,
+  ) async {
+    final repo = _NameErrorRepo();
+    final controller = AuthController(repository: repo);
+    await controller.restoreSession();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthController>.value(
+        value: controller,
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: const CompleteProfileScreen(editing: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Your profile'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(1), '');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    expect(repo.sent.single['last_name'], '');
+    expect(find.text('Last name is required.'), findsOneWidget);
+    expect(find.text('Please correct the highlighted fields.'), findsOneWidget);
+  });
+}
+
+class _NameErrorRepo extends _Repo {
+  @override
+  Future<AppUser> fetchProfile() async => _complete;
+
+  @override
+  Future<bool> profileRequired() async => false;
+
+  @override
+  Future<AppUser> updateProfile(Map<String, String> fields) async {
+    sent.add(fields);
+    throw const ApiException(
+      message: 'Last name is required.',
+      kind: ApiErrorKind.validation,
+      statusCode: 400,
+      fieldErrors: {'last_name': 'Last name is required.'},
+    );
+  }
 }

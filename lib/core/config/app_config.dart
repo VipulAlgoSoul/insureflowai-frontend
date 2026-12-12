@@ -22,9 +22,14 @@ class AppConfig {
     defaultValue: '',
   );
 
+  /// The live backend on the Hostinger VPS (behind Cloudflare, HTTPS).
+  static const String productionBaseUrl = 'https://insureflowai.com';
+
   /// Base origin of the Django server, no trailing slash.
   ///
-  /// The default is the *local* dev server, per the brief. Each platform needs
+  /// A release build talks to [productionBaseUrl], so an installable app can
+  /// never ship pointing at a laptop. Debug and profile builds default to the
+  /// *local* dev server. IFA_API_BASE_URL overrides both. Each platform needs
   /// a different spelling of "the machine running `manage.py runserver`":
   ///  - Android emulator: `10.0.2.2` is the host loopback alias. `localhost`
   ///    there means the emulator itself and would refuse the connection.
@@ -35,6 +40,7 @@ class AppConfig {
   /// with your machine's LAN IP, or `adb reverse tcp:8000 tcp:8000`.
   static String get baseUrl {
     if (_baseUrlOverride.isNotEmpty) return _baseUrlOverride;
+    if (kReleaseMode) return productionBaseUrl;
     if (kIsWeb) return 'http://localhost:8000';
     if (Platform.isAndroid) return 'http://10.0.2.2:8000';
     return 'http://localhost:8000';
