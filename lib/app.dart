@@ -114,7 +114,19 @@ class InsureFlowApp extends StatelessWidget {
         Provider<OcrRepository>.value(value: ocrRepository),
         // LashwanaAI: app-wide so a minimised chat survives tab changes.
         ChangeNotifierProvider<LashwanaController>(
-          create: (_) => LashwanaController(repository: lashwanaRepository),
+          create:
+              (_) => LashwanaController(
+                repository: lashwanaRepository,
+                // Helps the phone find client names to take out of a
+                // document before it is sent; the register stays here.
+                clientNames:
+                    (userId) async => [
+                      for (final row in (await renewalRegister.storeFor(
+                        userId,
+                      )).all())
+                        row.clientName,
+                    ],
+              ),
         ),
       ],
       // Only the theme rebuilds on a toggle; the providers above are outside

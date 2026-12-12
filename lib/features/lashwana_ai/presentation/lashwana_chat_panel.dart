@@ -8,6 +8,7 @@ import '../domain/lashwana_models.dart';
 import 'lashwana_controller.dart';
 import 'widgets/lashwana_brand.dart';
 import 'widgets/lashwana_cards.dart';
+import 'widgets/lashwana_help.dart';
 import 'widgets/rich_reply.dart';
 
 /// The open chat: a sheet over the whole app (the mock's "Chat window").
@@ -102,7 +103,17 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
                 padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
                 child: Column(
                   children: [
-                    _Header(controller: c),
+                    _Header(
+                      controller: c,
+                      onHelp:
+                          () => showLashwanaHelp(
+                            context,
+                            onAsk:
+                                (c.access?.allowed ?? false)
+                                    ? (t) => _send(c, t)
+                                    : null,
+                          ),
+                    ),
                     Divider(height: 1, color: colors.border),
                     Expanded(child: _body(context, c)),
                     if (c.access?.allowed ?? false) ...[
@@ -182,8 +193,9 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.controller});
+  const _Header({required this.controller, required this.onHelp});
   final LashwanaController controller;
+  final VoidCallback onHelp;
 
   @override
   Widget build(BuildContext context) {
@@ -254,6 +266,8 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
+          roundButton(Icons.help_outline, 'How to use LashwanaAI', onHelp),
+          const SizedBox(width: 6),
           roundButton(
             Icons.keyboard_arrow_down,
             'Minimise chat',
@@ -332,18 +346,16 @@ class _Messages extends StatelessWidget {
     }
     if (!c.hasConversation && !c.isBusy) {
       items.add(
-        _Chips(
-          primary: const ['Scan with camera', 'Upload from files'],
-          onPrimary:
-              (label) =>
-                  label.startsWith('Scan') ? c.scanWithCamera() : c.pickFile(),
-          secondary: c.suggestions,
-          onSecondary: onSend,
+        _Starter(
+          onScan: c.scanWithCamera,
+          onUpload: c.pickFile,
+          suggestions: c.suggestions,
+          onSuggestion: onSend,
         ),
       );
     } else if (c.suggestions.isNotEmpty) {
       items.add(
-        _Chips(primary: c.suggestions, onPrimary: onSend, column: true),
+        _Replies(replies: c.suggestions, onTap: onSend),
       );
     }
     if (c.isBusy) items.add(_Typing(label: c.busyLabel));
@@ -509,72 +521,231 @@ class _UserBubble extends StatelessWidget {
   }
 }
 
-class _Chips extends StatelessWidget {
-  const _Chips({
-    required this.primary,
-    required this.onPrimary,
-    this.secondary = const [],
-    this.onSecondary,
-    this.column = false,
+/// The opening choices: two document actions side by side, then the
+/// questions to try, each a full-width row with an icon.
+class _Starter extends StatelessWidget {
+  const _Starter({
+    required this.onScan,
+    required this.onUpload,
+    required this.suggestions,
+    required this.onSuggestion,
   });
 
-  final List<String> primary;
-  final ValueChanged<String> onPrimary;
-  final List<String> secondary;
-  final ValueChanged<String>? onSecondary;
+  final VoidCallback onScan;
+  final VoidCallback onUpload;
+  final List<String> suggestions;
+  final ValueChanged<String> onSuggestion;
 
-  /// Action replies stack, as in the mock; the opening chips wrap.
-  final bool column;
+  static IconData iconFor(String text) {
+    final t = text.toLowerCase();
+    if (t.contains('premium') || t.contains('calculat') || t.contains('quote')) {
+      return Icons.calculate_outlined;
+    }
+    if (t.contains('renew')) return Icons.autorenew_rounded;
+    if (t.contains('cover') || t.startsWith('what') || t.startsWith('how')) {
+      return Icons.lightbulb_outline;
+    }
+    return Icons.chat_bubble_outline;
+  }
 
   @override
   Widget build(BuildContext context) {
-    Widget chip(String label, VoidCallback onTap, {bool soft = true}) =>
-        Material(
-          color: soft ? LashwanaBrand.soft(context) : context.colors.bgCard,
-          shape: StadiumBorder(
-            side: BorderSide(
-              color:
-                  soft
-                      ? LashwanaBrand.softBorder(context)
-                      : context.colors.border,
-            ),
-          ),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color:
-                      soft
-                          ? LashwanaBrand.softInk(context)
-                          : context.colors.textSecondary,
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _ActionTile(
+                  icon: Icons.photo_camera_outlined,
+                  title: 'Scan with camera',
+                  subtitle: 'Policy, RC or notice',
+                  onTap: onScan,
                 ),
               ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _ActionTile(
+                  icon: Icons.upload_file_outlined,
+                  title: 'Upload a file',
+                  subtitle: 'PDF, photo or screenshot',
+                  onTap: onUpload,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (suggestions.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'TRY ASKING',
+            style: TextStyle(
+              fontSize: 10.5,
+              letterSpacing: 0.8,
+              fontWeight: FontWeight.w700,
+              color: colors.textMuted,
             ),
           ),
-        );
-
-    final chips = [
-      for (final p in primary) chip(p, () => onPrimary(p)),
-      for (final s in secondary)
-        chip(s, () => onSecondary?.call(s), soft: false),
-    ];
-    if (column) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final w in chips)
-            Padding(padding: const EdgeInsets.only(bottom: 8), child: w),
+          const SizedBox(height: 8),
+          for (final s in suggestions)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _SuggestionRow(
+                icon: iconFor(s),
+                text: s,
+                onTap: () => onSuggestion(s),
+              ),
+            ),
         ],
-      );
-    }
-    return Wrap(spacing: 8, runSpacing: 8, children: chips);
+      ],
+    );
   }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: LashwanaBrand.soft(context),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: LashwanaBrand.softBorder(context)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: LashwanaBrand.indigo,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 19, color: Colors.white),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: LashwanaBrand.softInk(context),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: TextStyle(fontSize: 11.5, color: colors.textMuted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SuggestionRow extends StatelessWidget {
+  const _SuggestionRow({
+    required this.icon,
+    required this.text,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: colors.bgCard,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colors.border),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: LashwanaBrand.indigo),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textMain,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 13,
+                color: colors.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The assistant's quick replies: tappable rows, as on the opening screen.
+class _Replies extends StatelessWidget {
+  const _Replies({required this.replies, required this.onTap});
+
+  final List<String> replies;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) => FractionallySizedBox(
+    alignment: Alignment.centerLeft,
+    widthFactor: 0.9,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final r in replies)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _SuggestionRow(
+              icon: _Starter.iconFor(r),
+              text: r,
+              onTap: () => onTap(r),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class _Typing extends StatelessWidget {

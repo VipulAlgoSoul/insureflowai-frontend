@@ -48,6 +48,16 @@ class DeviceReading {
   /// and the caller asked for them.
   final List<Uint8List> pageImages;
 
+  /// The same reading with [text] in place of what was read (the text with
+  /// the client's personal details taken out, see PiiRedactor).
+  DeviceReading withText(String text) => DeviceReading(
+    text: text,
+    source: source,
+    pageCount: pageCount,
+    pagesRead: pagesRead,
+    pageImages: pageImages,
+  );
+
   bool get truncated => pagesRead < pageCount;
   bool get hasUsefulText =>
       text.trim().length >= DeviceDocumentReader.minUsefulText;
