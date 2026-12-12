@@ -61,15 +61,18 @@ void main() {
       expect(user.role.canUseCalculators, isFalse);
     });
 
-    test('an unknown plan degrades to basic, never unlocking paid features', () {
-      final user = AppUser.fromJson({
-        ...agentPayload,
-        'subscription_plan': 'enterprise_tier_9',
-      });
+    test(
+      'an unknown plan degrades to basic, never unlocking paid features',
+      () {
+        final user = AppUser.fromJson({
+          ...agentPayload,
+          'subscription_plan': 'enterprise_tier_9',
+        });
 
-      expect(user.plan, SubscriptionPlan.basic);
-      expect(user.plan.isPaid, isFalse);
-    });
+        expect(user.plan, SubscriptionPlan.basic);
+        expect(user.plan.isPaid, isFalse);
+      },
+    );
 
     test('missing and null fields do not throw', () {
       final user = AppUser.fromJson(const {});
@@ -106,6 +109,39 @@ void main() {
       for (final role in UserRole.values) {
         expect(UserRole.fromApi(role.apiValue), role);
       }
+    });
+  });
+
+  group('profile first fields', () {
+    test('reads branch_name, branch_email and profile_complete', () {
+      final user = AppUser.fromJson({
+        'id': 5,
+        'email': 'a@b.com',
+        'role': 'agent',
+        'subscription_plan': 'basic',
+        'branch_name': 'Kochi Main',
+        'branch_email': 'kochi@example.com',
+        'profile_complete': true,
+      });
+      expect(user.branchName, 'Kochi Main');
+      expect(user.branchEmail, 'kochi@example.com');
+      expect(user.profileComplete, isTrue);
+    });
+
+    test('profile_complete false is read as false', () {
+      final user = AppUser.fromJson({
+        'id': 5,
+        'email': 'a@b.com',
+        'branch_name': '',
+        'branch_email': '',
+        'profile_complete': false,
+      });
+      expect(user.profileComplete, isFalse);
+    });
+
+    test('a server without the field does not lock the app', () {
+      final user = AppUser.fromJson({'id': 5, 'email': 'a@b.com'});
+      expect(user.profileComplete, isTrue);
     });
   });
 }

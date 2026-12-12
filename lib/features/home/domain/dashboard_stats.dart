@@ -10,17 +10,12 @@ class DashboardStats {
     required this.myQuotes,
     required this.agentQuotes,
     required this.sentQuotes,
-    required this.pendingTasks,
     required this.portfolioHealth,
   });
 
   final int myQuotes;
   final int agentQuotes;
   final int sentQuotes;
-
-  /// Renewals due in the next 15 days plus anything already expired and not
-  /// renewed - the backend sums both into one number.
-  final int pendingTasks;
 
   /// Percentage, 0-100. The backend computes sent/total quotes and returns
   /// 0.0 when there are no quotes yet, so a fresh account reads 0 rather
@@ -31,7 +26,6 @@ class DashboardStats {
     myQuotes: 0,
     agentQuotes: 0,
     sentQuotes: 0,
-    pendingTasks: 0,
     portfolioHealth: 0,
   );
 
@@ -41,7 +35,6 @@ class DashboardStats {
       myQuotes: asInt('my_quotes_count'),
       agentQuotes: asInt('agent_quotes_count'),
       sentQuotes: asInt('sent_quotes_count'),
-      pendingTasks: asInt('pending_tasks_count'),
       portfolioHealth: ((json['portfolio_health'] as num?)?.toDouble() ?? 0)
           .clamp(0, 100),
     );
@@ -56,6 +49,5 @@ class DashboardStats {
     return 'No Data';
   }
 
-  bool get hasAnyActivity =>
-      myQuotes > 0 || agentQuotes > 0 || sentQuotes > 0 || pendingTasks > 0;
+  bool get hasAnyActivity => myQuotes > 0 || agentQuotes > 0 || sentQuotes > 0;
 }

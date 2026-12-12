@@ -77,8 +77,10 @@ class QuoteHeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return SizedBox(
-      height: _height,
+    // At least the web's height; taller when a large font setting makes the
+    // copy longer, so the "Start a Quote" button is never cut off.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: _height),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(_radius),
         child: DecoratedBox(
@@ -129,11 +131,18 @@ class QuoteHeroCard extends StatelessWidget {
                 right: _noteRight,
                 child: _HeroNote(isDark: isDark),
               ),
-              Positioned(
-                top: _copyTop,
-                left: _copyLeft,
-                width: _copyWidth,
-                child: _Copy(isDark: isDark, onStartQuote: onStartQuote),
+              // The one child in normal flow: it sets the card's height.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  _copyLeft,
+                  _copyTop,
+                  0,
+                  _copyTop,
+                ),
+                child: SizedBox(
+                  width: _copyWidth,
+                  child: _Copy(isDark: isDark, onStartQuote: onStartQuote),
+                ),
               ),
             ],
           ),

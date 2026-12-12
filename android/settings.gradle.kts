@@ -24,6 +24,9 @@ plugins {
     // DSL, which only exists in the Kotlin Gradle Plugin 2.0+. On 1.8.22 the
     // plugin's own build script fails to compile before anything is built.
     id("org.jetbrains.kotlin.android") version "2.1.0" apply false
+    // Google sign-in (Firebase): reads app/google-services.json. Applied in
+    // app/build.gradle.kts only when that file is present.
+    id("com.google.gms.google-services") version "4.4.2" apply false
 }
 
 include(":app")

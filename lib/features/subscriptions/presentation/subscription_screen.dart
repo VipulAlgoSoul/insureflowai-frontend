@@ -6,17 +6,20 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/brand_mark.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../domain/entitlements.dart';
+import '../domain/subscription.dart';
 import '../domain/subscription_plan.dart';
+import '../domain/usage_allowance.dart';
+import 'allowance_meter.dart';
 import 'plan_badge.dart';
 import 'subscription_controller.dart';
 
 /// Shows the user's current plan and what each plan includes.
 ///
-/// Scope note: this reads state, it does not sell. There is no checkout,
-/// no price and no plan-change call, because the backend has no billing
-/// endpoints yet - the plan is a field on the user row that an admin sets.
-/// Tomorrow's work is to make [SubscriptionRepository.useRemoteEndpoints]
-/// true and add the upgrade action; the layout here already has the slot.
+/// Scope note: this reads state, it does not sell. Plans are bought on the
+/// website (backend apps/billing, Razorpay). Google Play and the App Store
+/// require their own billing for in-app purchases of features, so the app
+/// deliberately has no checkout and no link or wording pointing to the
+/// website's payment page. It shows the plan, its status and dates.
 class SubscriptionScreen extends StatefulWidget {
   const SubscriptionScreen({super.key});
 
@@ -70,10 +73,22 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             style: TextStyle(color: colors.textMuted, fontSize: 12.3),
           ),
           const SizedBox(height: 12),
-          for (final plan in SubscriptionPlan.values) ...[
-            _PlanCard(plan: plan, isCurrent: plan == currentPlan),
-            const SizedBox(height: 10),
-          ],
+          // The admin's plans when the server sent them; otherwise the
+          // built-in list, so the screen still says something offline.
+          if (controller.plans.isNotEmpty)
+            for (final details in controller.plans) ...[
+              _PlanCard(
+                plan: details.plan,
+                details: details,
+                isCurrent: details.plan == currentPlan,
+              ),
+              const SizedBox(height: 10),
+            ]
+          else
+            for (final plan in SubscriptionPlan.values) ...[
+              _PlanCard(plan: plan, isCurrent: plan == currentPlan),
+              const SizedBox(height: 10),
+            ],
         ],
       ),
     );
@@ -108,7 +123,7 @@ class _CurrentPlanCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            subscription.plan.label,
+            subscription.name,
             style: TextStyle(
               color: colors.textMain,
               fontSize: 26,
@@ -135,7 +150,15 @@ class _CurrentPlanCard extends StatelessWidget {
               value: _formatDate(subscription.renewsOn!),
             ),
           ],
-          if (subscription.priceLabel != null) ...[
+          if (subscription.endsOn != null) ...[
+            const SizedBox(height: 14),
+            _InfoRow(
+              icon: Icons.event_busy_outlined,
+              label: 'Ends on',
+              value: _formatDate(subscription.endsOn!),
+            ),
+          ],
+          if (subscription.priceLabel?.isNotEmpty ?? false) ...[
             const SizedBox(height: 8),
             _InfoRow(
               icon: Icons.payments_outlined,
@@ -144,7 +167,12 @@ class _CurrentPlanCard extends StatelessWidget {
             ),
           ],
 
-          if (usage != null) ...[
+          if (usage?.allowance case final allowance?) ...[
+            const SizedBox(height: 18),
+            Divider(color: colors.border, height: 1),
+            const SizedBox(height: 14),
+            _AllowanceSection(allowance: allowance),
+          ] else if (usage != null) ...[
             const SizedBox(height: 18),
             Divider(color: colors.border, height: 1),
             const SizedBox(height: 14),
@@ -160,17 +188,17 @@ class _CurrentPlanCard extends StatelessWidget {
             _UsageRow(
               label: 'AI chats',
               used: usage.aiChats,
-              limit: controller.entitlements.limitFor('ai_chats'),
+              limit: controller.limitFor('ai_chats'),
             ),
             _UsageRow(
               label: 'WhatsApp reminders',
               used: usage.whatsappReminders,
-              limit: controller.entitlements.limitFor('whatsapp_reminders'),
+              limit: controller.limitFor('whatsapp_reminders'),
             ),
             _UsageRow(
               label: 'Quotes saved',
               used: usage.quotesSaved,
-              limit: controller.entitlements.limitFor('quotes_saved'),
+              limit: controller.limitFor('quotes_saved'),
             ),
           ] else ...[
             const SizedBox(height: 14),
@@ -198,15 +226,96 @@ class _CurrentPlanCard extends StatelessWidget {
   }
 }
 
-class _PlanCard extends StatelessWidget {
-  const _PlanCard({required this.plan, required this.isCurrent});
+/// "This month" on the current plan card: the allowance meters, when it
+/// resets, and one plain sentence when something is paused or nearly used
+/// up. Facts only; no call to upgrade (see [SubscriptionScreen]).
+class _AllowanceSection extends StatelessWidget {
+  const _AllowanceSection({required this.allowance});
 
-  final SubscriptionPlan plan;
-  final bool isCurrent;
+  final UsageAllowance allowance;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final reset = allowance.resetsOn;
+    final status = allowanceStatusLine(allowance);
+    final exhausted = [
+      allowance.tokens,
+      allowance.documents,
+      allowance.quotes,
+    ].any((i) => i?.state == AllowanceState.exhausted);
+    final tone = exhausted ? colors.danger : colors.warning;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'This month',
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Spacer(),
+            if (reset != null)
+              Text(
+                'Resets ${formatDayMonth(reset)}',
+                style: TextStyle(color: colors.textMuted, fontSize: 11.5),
+              ),
+          ],
+        ),
+        if (status != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: tone.withValues(alpha: 0.10),
+              border: Border.all(color: tone.withValues(alpha: 0.30)),
+              borderRadius: BorderRadius.circular(AppRadius.badge),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.data_usage_rounded, size: 17, color: tone),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    status,
+                    style: TextStyle(
+                      color: colors.textMain,
+                      fontSize: 12.3,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 2),
+        AllowanceMeters(allowance: allowance),
+      ],
+    );
+  }
+}
+
+class _PlanCard extends StatelessWidget {
+  const _PlanCard({required this.plan, required this.isCurrent, this.details});
+
+  final SubscriptionPlan plan;
+  final bool isCurrent;
+
+  /// The admin's plan; null offline, when the built-in list is shown.
+  final PlanDetails? details;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final d = details;
+    if (d != null) return _AdminPlanCard(details: d, isCurrent: isCurrent);
     final features = Entitlements(plan).exclusiveToThisPlan;
     final accent = isCurrent ? colors.primary : colors.border;
 
@@ -388,6 +497,164 @@ class _UsageRow extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A plan card from the admin's Subscription plans: name, price, what's
+/// included, each server-checked feature ticked or crossed, and the limits.
+class _AdminPlanCard extends StatelessWidget {
+  const _AdminPlanCard({required this.details, required this.isCurrent});
+
+  final PlanDetails details;
+  final bool isCurrent;
+
+  static const _limitLabels = {
+    'quotes_saved': 'Quotes / month',
+    'ai_chats': 'AI chats / month',
+    'whatsapp_reminders': 'WhatsApp reminders / month',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final d = details;
+
+    Widget line(
+      IconData icon,
+      Color color,
+      String text, {
+      bool muted = false,
+    }) => Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: muted ? colors.textMuted : colors.textSecondary,
+                fontSize: 12.3,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.bgCard,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(
+          color:
+              isCurrent ? colors.primary.withValues(alpha: 0.5) : colors.border,
+          width: isCurrent ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  d.name,
+                  style: TextStyle(
+                    color: colors.textMain,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (isCurrent)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'CURRENT',
+                    style: TextStyle(
+                      color: colors.primary,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+              const Spacer(),
+              if (d.priceLabel.isNotEmpty)
+                Text(
+                  d.priceLabel,
+                  style: TextStyle(
+                    color: colors.textMain,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
+          ),
+          if (d.tagline.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              d.tagline,
+              style: TextStyle(color: colors.textMuted, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 12),
+          for (final item in d.included)
+            line(Icons.check, colors.success, item),
+          // The server-checked features, from the admin's checkboxes.
+          for (final e in d.features.entries)
+            e.value
+                ? line(
+                  Icons.check,
+                  colors.success,
+                  d.featureLabels[e.key] ?? e.key,
+                )
+                : line(
+                  Icons.close,
+                  colors.textMuted,
+                  d.featureLabels[e.key] ?? e.key,
+                  muted: true,
+                ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final e in _limitLabels.entries)
+                if (d.limits.containsKey(e.key))
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.bgControl,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '${e.value}: ${d.limits[e.key] ?? 'Unlimited'}',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+            ],
+          ),
         ],
       ),
     );

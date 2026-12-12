@@ -66,6 +66,13 @@ class AppConfig {
   /// POST {email, password} -> 200 {access, refresh} | 401 {detail}
   static const String login = '/auth/login/';
 
+  /// POST {id_token} -> 200 {status, access, refresh, created, user{...}}
+  /// | 400/403/429/503 {status: error, message} | 404 while the server's
+  /// Google sign-in is switched off. `id_token` is a Firebase ID token from
+  /// [GoogleIdentity]; the refresh token it returns keeps renewing while
+  /// password sign-in is off.
+  static const String googleSignIn = '/auth/google/';
+
   /// POST {refresh} -> 200 {access, refresh}
   ///
   /// Returns a *new* refresh token as well, because the backend sets
@@ -73,7 +80,13 @@ class AppConfig {
   /// session dies at the old refresh token's expiry.
   static const String tokenRefresh = '/auth/token/refresh/';
 
-  /// GET -> {status, user{...}} - see [AppUser.fromJson]
+  /// POST {refresh} -> 200. Blacklists the refresh token (sign out).
+  static const String logout = '/auth/logout/';
+
+  /// GET -> {status, user{...}} - see [AppUser.fromJson].
+  /// PATCH {agent_code, branch_name, branch_email, branch_email_confirm,
+  /// mobile} -> 200 {status, user} | 400 {status: error, errors{field: [..]}}.
+  /// Both stay open while the profile is incomplete.
   static const String profile = '/auth/profile/';
 
   /// GET -> {status, data{...}} - see [DashboardStats.fromJson]
@@ -87,6 +100,26 @@ class AppConfig {
   /// authentication.
   static String get insuranceNews => '$baseUrl/api/insurance-news';
 
+  // --- Work tools (CRM, My Quotes, Renewals, InsureSnap) -------------------
+  static const String crm = '/crm/';
+  static const String crmLeads = '/crm/leads/';
+  static String crmLead(int id) => '/crm/leads/$id/';
+  static String crmLeadStatus(int id) => '/crm/leads/$id/status/';
+
+  static const String quotesSummary = '/quotes/';
+  static const String quotesList = '/quotes/list/';
+  static String quoteDetail(String kind, int id) => '/quotes/$kind/$id/';
+  static String quoteStatus(String kind, int id) => '/quotes/$kind/$id/status/';
+
+  static const String inspections = '/insuresnap/';
+  static String inspection(int id) => '/insuresnap/$id/';
+  static String inspectionSend(int id) => '/insuresnap/$id/send/';
+  static String inspectionRegenerate(int id) => '/insuresnap/$id/regenerate/';
+  static String inspectionCancel(int id) => '/insuresnap/$id/cancel/';
+
+  // Calculator routes live with their products in
+  // `features/calculator/data/calc_product.dart`.
+
   /// Subscriptions land tomorrow. These paths are the *expected* shape and
   /// are not live yet - [SubscriptionRepository] is wired to derive the plan
   /// from the user profile until they exist. Confirm against the backend
@@ -95,7 +128,25 @@ class AppConfig {
   static const String subscriptionPlans = '/subscriptions/plans/';
   static const String subscriptionUsage = '/subscriptions/usage/';
 
+  // LashwanaAI (apps/lashwana_ai): premium-plan assistant. Stateless on the
+  // server: the app holds the chat and sends it back as a signed token.
+  static const String lashwanaAccess = '/lashwana-ai/access/';
+  static const String lashwanaStart = '/lashwana-ai/conversations/';
+  static const String lashwanaMessages = '/lashwana-ai/messages/';
+  static const String lashwanaDocuments = '/lashwana-ai/documents/';
+
+  // Notifications (apps/notifications/api): plan usage warnings and others.
+  static const String notifications = '/notifications/';
+  static String notificationRead(int id) => '/notifications/$id/read/';
+  static const String notificationsReadAll = '/notifications/read-all/';
+
+  // OCR (apps/ocr): documents are read on the phone; this only says who may.
+  static const String ocrAccess = '/ocr/access/';
+
   // --- Timeouts ------------------------------------------------------------
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 20);
+
+  /// An AI turn can run several engine calls and model round trips.
+  static const Duration aiReceiveTimeout = Duration(seconds: 120);
 }

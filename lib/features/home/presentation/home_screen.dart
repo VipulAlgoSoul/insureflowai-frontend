@@ -3,14 +3,13 @@ import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/brand_mark.dart';
-import '../../../core/widgets/theme_toggle_button.dart';
-import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_controller.dart';
-import '../../subscriptions/presentation/plan_badge.dart';
-import '../../subscriptions/presentation/subscription_screen.dart';
+import '../../calculator/data/calc_product.dart';
+import '../../calculator/presentation/calculator_routes.dart';
+import '../../calculator/presentation/calculators_hub_screen.dart';
 import '../domain/dashboard_tool.dart';
 import '../domain/news_item.dart';
+import '../../shell/presentation/app_top_bar.dart';
 import 'dashboard_controller.dart';
 import 'widgets/inspections_card.dart';
 import 'widgets/news_section.dart';
@@ -18,6 +17,11 @@ import 'widgets/quote_hero_card.dart';
 import 'widgets/search_field.dart';
 import 'widgets/tools_grid.dart';
 import 'widgets/whatsapp_hub.dart';
+import '../../crm/presentation/crm_screen.dart';
+import '../../ocr/presentation/ocr_scan_screen.dart';
+import '../../insuresnap/presentation/insuresnap_screen.dart';
+import '../../quotes/presentation/my_quotes_screen.dart';
+import '../../renewals/presentation/renewals_screen.dart';
 
 /// The post-login landing page, mirroring the mobile dashboard
 /// (`dashboard/agent.html`'s `.mobile-dashboard-wrapper`).
@@ -131,13 +135,38 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openSubscription() {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const SubscriptionScreen()));
+  /// The single seam from a tool tile to its screen. Tools without a screen
+  /// yet still land on the "not built" sheet.
+  void _onToolTap(DashboardTool tool) {
+    switch (tool.id) {
+      case 'car':
+        openCalculator(context, CalcProduct.privateCar);
+      case 'two_wheeler':
+        openCalculator(context, CalcProduct.twoWheeler);
+      case 'yuva':
+        openCalculator(context, CalcProduct.yuva);
+      case 'my_quotes':
+        _push(const MyQuotesScreen());
+      case 'renewals':
+        _push(const RenewalsScreen());
+      case 'insuresnap':
+        _push(const InsuresnapScreen());
+      case 'crm':
+        _push(const CrmScreen());
+      case 'ocr_scan':
+        _push(const OcrScanScreen());
+      case 'calculators':
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const CalculatorsHubScreen()),
+        );
+      default:
+        _openPlaceholder(tool.label);
+    }
   }
 
-  void _onToolTap(DashboardTool tool) => _openPlaceholder(tool.label);
+  void _push(Widget screen) => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => screen));
 
   /// The web card links straight out to the publisher. Opening an external URL
   /// needs a launcher plugin the app does not depend on yet, so for now this
@@ -158,7 +187,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: colors.bgMain,
-      appBar: _HomeAppBar(user: user, onPlanTap: _openSubscription),
+      appBar: const AppTopBar(),
       body: RefreshIndicator(
         onRefresh: _refresh,
         color: colors.primary,
@@ -215,186 +244,6 @@ class _HomeScreenState extends State<HomeScreen> {
               onOpenArticle: _openArticle,
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The dashboard's top bar: greeting, plan badge and the account menu. Stands
-/// in for the web UI's topbar + `.welcome-row`.
-class _HomeAppBar extends StatelessWidget implements PreferredSizeWidget {
-  const _HomeAppBar({required this.user, required this.onPlanTap});
-
-  final AppUser user;
-  final VoidCallback onPlanTap;
-
-  @override
-  Size get preferredSize => const Size.fromHeight(68);
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return AppBar(
-      backgroundColor: colors.bgNav,
-      toolbarHeight: 68,
-      titleSpacing: 16,
-      title: Row(
-        children: [
-          const BrandLogo(size: 38),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'Hi, ${user.greetingName} 👋',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textMain,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  // Role, plus branch when the user has one - matching the
-                  // context the web topbar shows.
-                  user.branch == null
-                      ? user.role.label
-                      : '${user.role.label} · ${user.branch}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.textMuted, fontSize: 11.5),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        PlanBadge(plan: user.plan, onTap: onPlanTap),
-        const ThemeToggleButton(),
-        _AccountMenu(user: user),
-        const SizedBox(width: 8),
-      ],
-    );
-  }
-}
-
-class _AccountMenu extends StatelessWidget {
-  const _AccountMenu({required this.user});
-
-  final AppUser user;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return PopupMenuButton<String>(
-      tooltip: 'Account',
-      color: colors.bgCard,
-      offset: const Offset(0, 48),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.badge),
-        side: BorderSide(color: colors.border),
-      ),
-      onSelected: (value) async {
-        switch (value) {
-          case 'subscription':
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SubscriptionScreen()),
-            );
-          case 'signout':
-            await context.read<AuthController>().signOut();
-            // DashboardController is reset here rather than listening to auth
-            // so the next user never briefly sees the previous one's numbers.
-            if (context.mounted) {
-              context.read<DashboardController>().reset();
-            }
-        }
-      },
-      itemBuilder:
-          (context) => [
-            PopupMenuItem<String>(
-              enabled: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    user.fullName,
-                    style: TextStyle(
-                      color: colors.textMain,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    user.email,
-                    style: TextStyle(color: colors.textMuted, fontSize: 11.5),
-                  ),
-                  if (user.displayCode != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      'Agent code: ${user.displayCode}',
-                      style: TextStyle(color: colors.textMuted, fontSize: 11),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const PopupMenuDivider(),
-            PopupMenuItem<String>(
-              value: 'subscription',
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.workspace_premium_outlined,
-                    size: 17,
-                    color: colors.textSecondary,
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Subscription',
-                    style: TextStyle(color: colors.textMain, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuItem<String>(
-              value: 'signout',
-              child: Row(
-                children: [
-                  Icon(Icons.logout, size: 17, color: colors.danger),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Sign out',
-                    style: TextStyle(color: colors.danger, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-          ],
-      child: Container(
-        width: 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: colors.primary.withValues(alpha: 0.16),
-          shape: BoxShape.circle,
-          border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
-        ),
-        child: Text(
-          user.initials,
-          style: TextStyle(
-            color: colors.primary,
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-          ),
         ),
       ),
     );

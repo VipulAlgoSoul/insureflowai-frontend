@@ -9,7 +9,6 @@ void main() {
         'my_quotes_count': 0,
         'agent_quotes_count': 0,
         'sent_quotes_count': 0,
-        'pending_tasks_count': 0,
         'portfolio_health': 0.0,
       });
 
@@ -24,14 +23,12 @@ void main() {
         'my_quotes_count': 12,
         'agent_quotes_count': 40,
         'sent_quotes_count': 9,
-        'pending_tasks_count': 3,
         'portfolio_health': 75.0,
       });
 
       expect(stats.myQuotes, 12);
       expect(stats.agentQuotes, 40);
       expect(stats.sentQuotes, 9);
-      expect(stats.pendingTasks, 3);
       expect(stats.hasAnyActivity, isTrue);
       expect(stats.healthStatusLabel, 'Healthy');
     });
@@ -44,8 +41,9 @@ void main() {
 
     test('clamps an out-of-range health value', () {
       expect(
-        DashboardStats.fromJson(const {'portfolio_health': 140})
-            .portfolioHealth,
+        DashboardStats.fromJson(const {
+          'portfolio_health': 140,
+        }).portfolioHealth,
         100,
       );
       expect(
@@ -58,15 +56,15 @@ void main() {
       final stats = DashboardStats.fromJson(const {});
 
       expect(stats.myQuotes, 0);
-      expect(stats.pendingTasks, 0);
       expect(stats.portfolioHealth, 0);
       expect(stats.hasAnyActivity, isFalse);
     });
 
     test('status bands line up with their thresholds', () {
       String labelFor(num health) =>
-          DashboardStats.fromJson({'portfolio_health': health})
-              .healthStatusLabel;
+          DashboardStats.fromJson({
+            'portfolio_health': health,
+          }).healthStatusLabel;
 
       expect(labelFor(0), 'No Data');
       expect(labelFor(1), 'Needs Attention');
@@ -77,9 +75,11 @@ void main() {
       expect(labelFor(100), 'Healthy');
     });
 
-    test('pending tasks alone counts as activity', () {
+    test('the removed renewals count is ignored', () {
+      // The server no longer sends pending_tasks_count (renewals are on the
+      // phone only); an old server that still does must not count it.
       final stats = DashboardStats.fromJson(const {'pending_tasks_count': 2});
-      expect(stats.hasAnyActivity, isTrue);
+      expect(stats.hasAnyActivity, isFalse);
     });
   });
 }

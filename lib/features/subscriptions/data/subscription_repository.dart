@@ -24,7 +24,7 @@ class SubscriptionRepository {
 
   /// Set true once the endpoints in [AppConfig] exist and their response
   /// shape has been checked against [Subscription.fromJson].
-  static const bool useRemoteEndpoints = false;
+  static const bool useRemoteEndpoints = true;
 
   /// [fallbackPlan] is the plan from `GET /auth/profile/`, which is
   /// authoritative today and a sane default even once the richer endpoint
@@ -79,28 +79,27 @@ class SubscriptionRepository {
     }
   }
 
-  /// `GET /subscriptions/plans/` - the sellable plans and their pricing.
+  /// `GET /subscriptions/plans/` - every plan as the superuser set it in
+  /// the admin (name, price text, limits, features, what's included).
   ///
-  /// Until it exists, the three plans the Django model defines are returned
-  /// with no pricing attached. Prices are deliberately not hardcoded here:
-  /// a wrong price shown to a user is worse than no price.
-  Future<List<SubscriptionPlan>> fetchAvailablePlans() async {
-    if (!useRemoteEndpoints) return SubscriptionPlan.values;
+  /// Empty when unavailable: the screen then shows the plan names alone.
+  /// Prices are deliberately not hardcoded here: a wrong price shown to a
+  /// user is worse than no price.
+  Future<List<PlanDetails>> fetchPlans() async {
+    if (!useRemoteEndpoints) return const [];
     try {
       final response = await _client.get(AppConfig.subscriptionPlans);
       final payload = response['data'] ?? response['plans'];
       if (payload is List) {
-        return payload
-            .map(
-              (raw) => SubscriptionPlan.fromApi(
-                raw is Map ? raw['plan'] as String? : raw as String?,
-              ),
-            )
-            .toList();
+        return [
+          for (final raw in payload)
+            if (raw is Map)
+              PlanDetails.fromJson(Map<String, dynamic>.from(raw)),
+        ];
       }
-      return SubscriptionPlan.values;
+      return const [];
     } on ApiException catch (e) {
-      if (e.statusCode == 404) return SubscriptionPlan.values;
+      if (e.statusCode == 404) return const [];
       rethrow;
     }
   }

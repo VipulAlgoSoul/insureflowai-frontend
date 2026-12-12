@@ -19,6 +19,9 @@ class AppUser {
     this.agentCode,
     this.isBranchAdmin = false,
     this.isActive = true,
+    this.branchName,
+    this.branchEmail,
+    this.profileComplete = true,
   });
 
   final int id;
@@ -32,6 +35,21 @@ class AppUser {
   final String? agentCode;
   final bool isBranchAdmin;
   final bool isActive;
+
+  /// Profile first (phase 2): the user's own branch, typed on their profile.
+  /// Separate from the old [branch] link, which is going away.
+  final String? branchName;
+
+  /// Where inspection reports will be sent. Required: until it is saved,
+  /// [profileComplete] is false and the API refuses everything but the
+  /// profile itself.
+  final String? branchEmail;
+
+  /// The server's `profile_complete`: a branch email is saved. Defaults to
+  /// true when absent so a server without profile first does not lock the
+  /// app. Not the gate by itself: the server exempts the operator (admin or
+  /// superuser) whose flag is still false; see AuthController.needsProfile.
+  final bool profileComplete;
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
     final branchJson = json['branch'];
@@ -50,6 +68,9 @@ class AppUser {
       agentCode: json['agent_code'] as String?,
       isBranchAdmin: json['is_branch_admin'] as bool? ?? false,
       isActive: json['is_active'] as bool? ?? true,
+      branchName: json['branch_name'] as String?,
+      branchEmail: json['branch_email'] as String?,
+      profileComplete: json['profile_complete'] as bool? ?? true,
     );
   }
 

@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "744421229159",
+    "project_id": "insureflowai",
+    "storage_bucket": "insureflowai.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:744421229159:android:19b7891bad3fc9e3384ac2",
+        "android_client_info": {
+          "package_name": "com.insureflowai.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "744421229159-5vppct340itnq9hhnqmg97336k4tpas2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.insureflowai.app",
+            "certificate_hash": "0a3d225f575effbd635eaeb2b8fded40b7401a5f"
+          }
+        },
+        {
+          "client_id": "744421229159-ceu196qo3ru2vak29umuvqcaor66d4q7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCP09zbVRpznU5cWa6msW8P7z0oDFvRvL8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "744421229159-ceu196qo3ru2vak29umuvqcaor66d4q7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

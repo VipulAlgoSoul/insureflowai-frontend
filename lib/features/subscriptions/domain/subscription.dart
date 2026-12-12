@@ -1,4 +1,5 @@
 import 'subscription_plan.dart';
+import 'usage_allowance.dart';
 
 /// A user's subscription state.
 ///
@@ -12,8 +13,10 @@ class Subscription {
     this.status = SubscriptionStatus.active,
     this.startedOn,
     this.renewsOn,
+    this.endsOn,
     this.priceLabel,
     this.usage,
+    this.details,
   });
 
   final SubscriptionPlan plan;
@@ -21,11 +24,22 @@ class Subscription {
   final DateTime? startedOn;
   final DateTime? renewsOn;
 
+  /// When a paid plan stops: set when it will not renew (cancelled, or the
+  /// renewal payment failed). Null while it renews.
+  final DateTime? endsOn;
+
   /// Pre-formatted by the server when it arrives: currency and billing period
   /// are a pricing concern, not something the client should assemble.
   final String? priceLabel;
 
   final SubscriptionUsage? usage;
+
+  /// The plan as the superuser set it in the admin (name, limits, features),
+  /// when the server sent it.
+  final PlanDetails? details;
+
+  /// The name to show: the admin's (e.g. "Gold") when known.
+  String get name => details?.name ?? plan.label;
 
   /// What the app can build from the user profile alone, until the dedicated
   /// endpoints exist. The plan is real; the dates and price are simply
@@ -42,13 +56,16 @@ class Subscription {
     }
 
     final usageJson = json['usage'];
+    final hasDetails = json['features'] is Map || json['limits'] is Map;
     return Subscription(
+      details: hasDetails ? PlanDetails.fromJson(json) : null,
       plan: SubscriptionPlan.fromApi(
         (json['plan'] ?? json['subscription_plan']) as String?,
       ),
       status: SubscriptionStatus.fromApi(json['status'] as String?),
       startedOn: date('started_on'),
       renewsOn: date('renews_on'),
+      endsOn: date('ends_on'),
       priceLabel: json['price_label'] as String?,
       usage:
           usageJson is Map
@@ -66,6 +83,64 @@ class Subscription {
     final now = DateTime.now();
     return renews.difference(DateTime(now.year, now.month, now.day)).inDays;
   }
+}
+
+/// One plan from `GET /subscriptions/plans/` (the admin's Subscription
+/// plans table). Every feature in [features] is enforced by the server; this
+/// copy only decides what the app shows.
+class PlanDetails {
+  const PlanDetails({
+    required this.plan,
+    required this.name,
+    this.tagline = '',
+    this.priceLabel = '',
+    this.included = const [],
+    this.limits = const {},
+    this.features = const {},
+    this.featureLabels = const {},
+  });
+
+  factory PlanDetails.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic> map(Object? v) =>
+        v is Map ? Map<String, dynamic>.from(v) : const {};
+    final plan = SubscriptionPlan.fromApi(
+      (json['plan'] ?? json['subscription_plan']) as String?,
+    );
+    return PlanDetails(
+      plan: plan,
+      name:
+          (json['name'] as String?)?.trim().isNotEmpty == true
+              ? json['name'] as String
+              : plan.label,
+      tagline: json['tagline'] as String? ?? '',
+      priceLabel: json['price_label'] as String? ?? '',
+      included: [
+        for (final item in (json['included'] as List? ?? const [])) '$item',
+      ],
+      limits: {
+        for (final e in map(json['limits']).entries)
+          e.key: (e.value as num?)?.toInt(),
+      },
+      features: {
+        for (final e in map(json['features']).entries) e.key: e.value == true,
+      },
+      featureLabels: {
+        for (final e in map(json['feature_labels']).entries)
+          e.key: '${e.value}',
+      },
+    );
+  }
+
+  final SubscriptionPlan plan;
+  final String name;
+  final String tagline;
+  final String priceLabel;
+  final List<String> included;
+
+  /// `quotes_saved`, `ai_chats`, `whatsapp_reminders`; null = unlimited.
+  final Map<String, int?> limits;
+  final Map<String, bool> features;
+  final Map<String, String> featureLabels;
 }
 
 enum SubscriptionStatus {
@@ -94,6 +169,7 @@ class SubscriptionUsage {
     required this.aiChats,
     required this.whatsappReminders,
     required this.quotesSaved,
+    this.allowance,
   });
 
   /// `YYYY-MM`, matching the model's CharField.
@@ -102,6 +178,10 @@ class SubscriptionUsage {
   final int whatsappReminders;
   final int quotesSaved;
 
+  /// What is left this month against the plan's limits; null on an older
+  /// server.
+  final UsageAllowance? allowance;
+
   factory SubscriptionUsage.fromJson(Map<String, dynamic> json) {
     int asInt(String key) => (json[key] as num?)?.toInt() ?? 0;
     return SubscriptionUsage(
@@ -109,6 +189,12 @@ class SubscriptionUsage {
       aiChats: asInt('ai_chats'),
       whatsappReminders: asInt('whatsapp_reminders'),
       quotesSaved: asInt('quotes_saved'),
+      allowance:
+          json['allowance'] is Map
+              ? UsageAllowance.fromJson(
+                Map<String, dynamic>.from(json['allowance'] as Map),
+              )
+              : null,
     );
   }
 }
