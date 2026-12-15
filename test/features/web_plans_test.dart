@@ -239,4 +239,71 @@ void main() {
     expect(find.text('Choose on website'), findsNWidgets(2));
     expect(api.callsTo('POST', AppConfig.notificationRead(1)), hasLength(1));
   });
+
+  testWidgets('an offer from the server shows on its plan only', (
+    tester,
+  ) async {
+    final api = _api();
+    api.routes['GET ${AppConfig.subscriptionPlans}'] =
+        (_, __) => {
+          'plans': [
+            {..._plan('basic', 'Basic', 'Free'), 'offer': null},
+            {
+              ..._plan('pro', 'Pro', '₹300 / month'),
+              'offer': {
+                'percent': 50,
+                'label': '50% off',
+                'price_label': '₹150',
+                'terms': 'for the first month, then ₹300 a month',
+              },
+            },
+            _plan('advanced', 'Pro+', '₹600 / month'),
+          ],
+        };
+    await _pump(tester, api, const SubscriptionScreen());
+
+    expect(find.text('50% off'), findsOneWidget);
+    expect(
+      find.text('₹150 for the first month, then ₹300 a month'),
+      findsOneWidget,
+    );
+    TextDecoration? decoration(String text) =>
+        tester.widget<Text>(find.text(text)).style?.decoration;
+    expect(decoration('₹300 / month'), TextDecoration.lineThrough);
+    expect(decoration('₹600 / month'), isNull);
+  });
+
+  testWidgets('an offer notification opens the plans; other billing ones '
+      'do not', (tester) async {
+    final api = _api();
+    api.routes['GET ${AppConfig.notifications}'] =
+        (_, __) => {
+          'unread_count': 2,
+          'notifications': [
+            {
+              'id': 1,
+              'type': 'billing',
+              'title': '50% off Pro',
+              'message': 'Pro is ₹150 for the first month.',
+              'link': '/billing/plans/?plan=pro&offer=1',
+              'is_read': false,
+            },
+            {
+              'id': 2,
+              'type': 'billing',
+              'title': 'Payment received',
+              'message': 'Renewed.',
+              'link': '/billing/plans/',
+              'is_read': false,
+            },
+          ],
+        };
+    await _pump(tester, api, const NotificationsScreen());
+
+    expect(find.text('See plans'), findsOneWidget);
+    await tester.tap(find.text('See plans'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose on website'), findsNWidgets(2));
+    expect(api.callsTo('POST', AppConfig.notificationRead(1)), hasLength(1));
+  });
 }
