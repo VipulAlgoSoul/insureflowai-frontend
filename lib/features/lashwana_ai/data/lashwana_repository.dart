@@ -4,6 +4,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/ocr/device_document_reader.dart';
 import '../domain/lashwana_models.dart';
+import '../domain/lashwana_strings.dart';
 
 /// What one call returns: the messages to show and the conversation to send
 /// with the next call.
@@ -26,17 +27,33 @@ class LashwanaRepository {
 
   final ApiClient _client;
 
-  Future<LashwanaAccess> access() async =>
-      LashwanaAccess.fromJson(await _client.get(AppConfig.lashwanaAccess));
+  /// Sent with every call: what the server answers in. [LashwanaController]
+  /// keeps it in step with the switch.
+  LashwanaLanguage language = LashwanaLanguage.fallback;
 
-  Future<LashwanaTurn> start() async =>
-      _turn(await _client.post(AppConfig.lashwanaStart, body: const {}));
+  Future<LashwanaAccess> access() async => LashwanaAccess.fromJson(
+    await _client.get(
+      AppConfig.lashwanaAccess,
+      query: {'language': language.code},
+    ),
+  );
+
+  Future<LashwanaTurn> start() async => _turn(
+    await _client.post(
+      AppConfig.lashwanaStart,
+      body: {'language': language.code},
+    ),
+  );
 
   Future<LashwanaTurn> sendText(String conversation, String text) async =>
       _turn(
         await _client.post(
           AppConfig.lashwanaMessages,
-          body: {'conversation': conversation, 'text': text},
+          body: {
+            'conversation': conversation,
+            'language': language.code,
+            'text': text,
+          },
           receiveTimeout: AppConfig.aiReceiveTimeout,
         ),
       );
@@ -51,6 +68,7 @@ class LashwanaRepository {
       AppConfig.lashwanaMessages,
       body: {
         'conversation': conversation,
+        'language': language.code,
         'form': {'product': product, 'values': values},
       },
       receiveTimeout: AppConfig.aiReceiveTimeout,
@@ -67,6 +85,7 @@ class LashwanaRepository {
       AppConfig.lashwanaDocuments,
       body: {
         'conversation': conversation,
+        'language': language.code,
         'file_name': doc.name,
         'size': doc.size,
         'source': reading.source,

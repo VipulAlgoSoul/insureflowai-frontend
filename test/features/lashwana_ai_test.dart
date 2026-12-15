@@ -9,10 +9,12 @@ import 'package:insureflowai/core/ocr/document_picker.dart';
 import 'package:insureflowai/core/theme/app_theme.dart';
 import 'package:insureflowai/features/lashwana_ai/data/lashwana_repository.dart';
 import 'package:insureflowai/features/lashwana_ai/domain/lashwana_models.dart';
+import 'package:insureflowai/features/lashwana_ai/domain/lashwana_strings.dart';
 import 'package:insureflowai/features/lashwana_ai/presentation/lashwana_chat_panel.dart';
 import 'package:insureflowai/features/lashwana_ai/presentation/lashwana_controller.dart';
 import 'package:insureflowai/features/lashwana_ai/presentation/widgets/lashwana_brand.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_api_client.dart';
 
@@ -278,7 +280,7 @@ void main() {
         'attachment': {'name': 'policy.pdf', 'pages': 2, 'read_by': 'pdf_text'},
       });
       expect(m.isUser, isTrue);
-      expect(m.attachment!.meta, 'Document · 2 pages · read on this phone');
+      expect(m.attachment!.meta(), 'Document · 2 pages · read on this phone');
       final card = LashwanaCard.fromJson({
         'type': 'document',
         'file_name': 'policy.pdf',
@@ -308,6 +310,7 @@ void main() {
       () async {
         final api = _client();
         final c = LashwanaController(
+          language: LashwanaLanguage.en,
           repository: LashwanaRepository(client: api),
         );
         await c.open(userId: 1);
@@ -328,8 +331,8 @@ void main() {
         expect(c.minimisedLine, startsWith('Premium ready'));
         final sent = api.callsTo('POST', AppConfig.lashwanaMessages);
         // Each turn sends back the token the previous reply gave.
-        expect(sent[0].$4, {'conversation': 'tok-0', 'text': 'price my car'});
-        expect(sent[1].$4, {'conversation': 'tok-1', 'text': 'thanks'});
+        expect(sent[0].$4, {'conversation': 'tok-0', 'language': 'en', 'text': 'price my car'});
+        expect(sent[1].$4, {'conversation': 'tok-1', 'language': 'en', 'text': 'thanks'});
         // Local ids, all distinct.
         expect(c.messages.map((m) => m.id).toSet(), hasLength(5));
       },
@@ -337,7 +340,7 @@ void main() {
 
     test('a basic plan gets no chat, only the upgrade answer', () async {
       final api = _client(access: _access(allowed: false, upgrade: true));
-      final c = LashwanaController(repository: LashwanaRepository(client: api));
+      final c = LashwanaController(language: LashwanaLanguage.en, repository: LashwanaRepository(client: api));
       await c.open(userId: 1);
       expect(c.access!.upgradeRequired, isTrue);
       expect(api.callsTo('POST', AppConfig.lashwanaStart), isEmpty);
@@ -360,6 +363,7 @@ void main() {
           },
         );
         final c = LashwanaController(
+          language: LashwanaLanguage.en,
           repository: LashwanaRepository(client: api),
         );
         await c.open(userId: 1);
@@ -387,7 +391,7 @@ void main() {
                   statusCode: 409,
                 ),
       );
-      final c = LashwanaController(repository: LashwanaRepository(client: api));
+      final c = LashwanaController(language: LashwanaLanguage.en, repository: LashwanaRepository(client: api));
       await c.open(userId: 1);
       await c.send('hello');
       expect(api.callsTo('POST', AppConfig.lashwanaStart), hasLength(2));
@@ -397,7 +401,7 @@ void main() {
 
     test('close only forgets: nothing to delete on the server', () async {
       final api = _client();
-      final c = LashwanaController(repository: LashwanaRepository(client: api));
+      final c = LashwanaController(language: LashwanaLanguage.en, repository: LashwanaRepository(client: api));
       await c.open(userId: 1);
       await c.send('hi');
       c.minimise();
@@ -420,6 +424,7 @@ void main() {
       final api = _client();
       final reader = _FakeReader([_reading(text: _policyText)]);
       final c = LashwanaController(
+        language: LashwanaLanguage.en,
         repository: LashwanaRepository(client: api),
         reader: reader,
         picker: _FakePicker(_policy),
@@ -436,7 +441,7 @@ void main() {
       expect(body.containsKey('file'), isFalse);
       expect(body.containsKey('images'), isFalse);
       expect(
-        c.messages[1].attachment!.meta,
+        c.messages[1].attachment!.meta(),
         'Document · 2 pages · read on this phone',
       );
       expect(c.messages.last.cards.single, isA<DocumentCard>());
@@ -450,6 +455,7 @@ void main() {
           'Email: priya@example.com\nPolicy expiry 31/12/2026\n'
           'Vehicle of Anil Rao';
       final c = LashwanaController(
+        language: LashwanaLanguage.en,
         repository: LashwanaRepository(client: api),
         reader: _FakeReader([_reading(text: read)]),
         picker: _FakePicker(_policy),
@@ -472,7 +478,7 @@ void main() {
       expect(sent, contains('MH12AB1234'));
       expect(sent, contains('Insured Name: [NAME]'));
       expect(
-        c.messages[1].attachment!.meta,
+        c.messages[1].attachment!.meta(),
         'Document · 2 pages · read on this phone · personal details removed',
       );
       expect(c.messages[1].attachment!.removed, '2 names, 1 phone number, 1 email');
@@ -481,6 +487,7 @@ void main() {
     test('unreadable text: small page images are sent instead', () async {
       final api = _client();
       final c = LashwanaController(
+        language: LashwanaLanguage.en,
         repository: LashwanaRepository(client: api),
         reader: _FakeReader([
           _reading(
@@ -502,6 +509,7 @@ void main() {
     test('nothing readable: an error and no call', () async {
       final api = _client();
       final c = LashwanaController(
+        language: LashwanaLanguage.en,
         repository: LashwanaRepository(client: api),
         reader: _FakeReader([_reading(text: 'blur')]),
         picker: _FakePicker(_policy),
@@ -520,6 +528,7 @@ void main() {
         _reading(text: _policyText),
       ]);
       final c = LashwanaController(
+        language: LashwanaLanguage.en,
         repository: LashwanaRepository(client: api),
         reader: reader,
         picker: _FakePicker(_policy),
@@ -539,6 +548,7 @@ void main() {
     test('over 10 MB is refused before reading', () async {
       final reader = _FakeReader([]);
       final c = LashwanaController(
+        language: LashwanaLanguage.en,
         repository: LashwanaRepository(client: _client()),
         reader: reader,
         picker: _FakePicker(
@@ -555,6 +565,7 @@ void main() {
   group('panel', () {
     testWidgets('greeting, upload chips, then a premium card', (tester) async {
       final c = LashwanaController(
+        language: LashwanaLanguage.en,
         repository: LashwanaRepository(client: _client()),
       );
       await c.open(userId: 1);
@@ -584,7 +595,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final api = _client();
-      final c = LashwanaController(repository: LashwanaRepository(client: api));
+      final c = LashwanaController(language: LashwanaLanguage.en, repository: LashwanaRepository(client: api));
       await c.open(userId: 1);
       await tester.pumpWidget(_host(c));
       await tester.pumpAndSettle();
@@ -707,7 +718,7 @@ void main() {
           ];
         },
       );
-      final c = LashwanaController(repository: LashwanaRepository(client: api));
+      final c = LashwanaController(language: LashwanaLanguage.en, repository: LashwanaRepository(client: api));
       await c.open(userId: 1);
       await tester.pumpWidget(_host(c));
       await tester.pumpAndSettle();
@@ -797,7 +808,7 @@ void main() {
               },
             ],
       );
-      final c = LashwanaController(repository: LashwanaRepository(client: api));
+      final c = LashwanaController(language: LashwanaLanguage.en, repository: LashwanaRepository(client: api));
       await c.open(userId: 1);
       await tester.pumpWidget(_host(c));
       await tester.pumpAndSettle();
@@ -931,7 +942,7 @@ void main() {
           ];
         },
       );
-      final c = LashwanaController(repository: LashwanaRepository(client: api));
+      final c = LashwanaController(language: LashwanaLanguage.en, repository: LashwanaRepository(client: api));
       await c.open(userId: 1);
       await tester.pumpWidget(_host(c));
       await tester.pumpAndSettle();
@@ -1004,6 +1015,7 @@ void main() {
       tester,
     ) async {
       final c = LashwanaController(
+        language: LashwanaLanguage.en,
         repository: LashwanaRepository(
           client: _client(access: _access(allowed: false, upgrade: true)),
         ),
@@ -1016,5 +1028,111 @@ void main() {
       expect(find.text('See plans'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
     });
+  });
+
+  group('language', () {
+    LashwanaController controller(FakeApiClient api) =>
+        LashwanaController(repository: LashwanaRepository(client: api));
+    String sentTo(FakeApiClient api, String path) =>
+        (api.callsTo('POST', path).last.$4 as Map)['language'] as String;
+
+    test('Malayalam unless chosen otherwise, and sent with each call', () async {
+      SharedPreferences.setMockInitialValues({});
+      final api = _client();
+      final c = controller(api);
+      await c.open(userId: 1);
+      expect(c.language, LashwanaLanguage.ml);
+      expect(sentTo(api, AppConfig.lashwanaStart), 'ml');
+      await c.send('ഹലോ');
+      expect(sentTo(api, AppConfig.lashwanaMessages), 'ml');
+    });
+
+    test('a new chat starts again in the chosen language; it is kept', () async {
+      SharedPreferences.setMockInitialValues({});
+      final api = _client();
+      final c = controller(api);
+      await c.open(userId: 1);
+      await c.setLanguage(LashwanaLanguage.en);
+      expect(api.callsTo('POST', AppConfig.lashwanaStart), hasLength(2));
+      expect(sentTo(api, AppConfig.lashwanaStart), 'en');
+      expect(c.messages, hasLength(1));
+
+      final next = controller(_client());
+      await next.open(userId: 1);
+      expect(next.language, LashwanaLanguage.en);
+    });
+
+    test('switching mid-chat keeps the messages', () async {
+      SharedPreferences.setMockInitialValues({});
+      final api = _client();
+      final c = controller(api);
+      await c.open(userId: 1);
+      await c.send('hi');
+      final before = c.messages.length;
+      await c.setLanguage(LashwanaLanguage.en);
+      expect(c.messages, hasLength(before));
+      expect(api.callsTo('POST', AppConfig.lashwanaStart), hasLength(1));
+      await c.send('hi');
+      expect(sentTo(api, AppConfig.lashwanaMessages), 'en');
+    });
+
+    test('errors made on the phone are in Malayalam', () async {
+      final c = LashwanaController(
+        language: LashwanaLanguage.ml,
+        repository: LashwanaRepository(client: _client()),
+        reader: _FakeReader([_reading(text: 'blur')]),
+        picker: _FakePicker(_policy),
+      );
+      await c.open(userId: 1);
+      await c.pickFile();
+      expect(c.error, startsWith('ഈ രേഖയിൽ'));
+    });
+
+    for (final width in [320.0, 430.0]) {
+      testWidgets('the switch changes the chat and its help at $width', (
+        tester,
+      ) async {
+        SharedPreferences.setMockInitialValues({});
+        tester.view.physicalSize = Size(width, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final c = controller(_client());
+        await c.open(userId: 1);
+        await tester.pumpWidget(_host(c));
+        await tester.pumpAndSettle();
+        expect(find.text('ക്യാമറയിൽ സ്കാൻ ചെയ്യുക'), findsOneWidget);
+        expect(find.text('Scan with camera'), findsNothing);
+
+        await tester.tap(find.byIcon(Icons.help_outline));
+        await tester.pumpAndSettle();
+        expect(find.text('LashwanaAI എങ്ങനെ ഉപയോഗിക്കാം'), findsOneWidget);
+        expect(find.text('പ്രീമിയം കണക്കാക്കാൻ'), findsOneWidget);
+        await tester.tap(find.text('“പ്രീമിയം കണക്കാക്കുക”'));
+        await tester.pumpAndSettle();
+        expect(find.text('ആകെ പ്രീമിയം'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('lashwana-language')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('lashwana-language-en')));
+        await tester.pumpAndSettle();
+        expect(find.text('Total premium'), findsOneWidget);
+
+        // A short pull springs back; a long one minimises, keeping the chat.
+        final title = find.text('LashwanaAI');
+        final top = tester.getTopLeft(title).dy;
+        await tester.timedDrag(
+          title,
+          const Offset(0, 60),
+          const Duration(seconds: 1),
+        );
+        await tester.pumpAndSettle();
+        expect(c.view, LashwanaView.open);
+        expect(tester.getTopLeft(title).dy, top);
+        await tester.drag(title, const Offset(0, 250));
+        await tester.pumpAndSettle();
+        expect(c.view, LashwanaView.minimised);
+        expect(c.hasConversation, isTrue);
+      });
+    }
   });
 }

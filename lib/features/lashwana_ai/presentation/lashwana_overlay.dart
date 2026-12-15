@@ -55,6 +55,7 @@ class LashwanaOverlay extends StatelessWidget {
               right: 16,
               bottom: bottomOffset + 10,
               child: _MinimisedBar(
+                label: c.strings.restoreChat,
                 line: c.minimisedLine,
                 busy: c.isBusy,
                 onTap: open,
@@ -170,18 +171,20 @@ class _AiButton extends StatelessWidget {
 
 class _MinimisedBar extends StatelessWidget {
   const _MinimisedBar({
+    required this.label,
     required this.line,
     required this.busy,
     required this.onTap,
   });
 
+  final String label;
   final String line;
   final bool busy;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Restore LashwanaAI chat',
+    label: label,
     button: true,
     child: Material(
       color: LashwanaBrand.indigoDeep,

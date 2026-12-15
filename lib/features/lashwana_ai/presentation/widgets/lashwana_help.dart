@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../domain/lashwana_strings.dart';
 import 'lashwana_brand.dart';
 
 /// "How to use LashwanaAI": what it does and what to ask, opened from the
@@ -8,6 +9,7 @@ import 'lashwana_brand.dart';
 /// null while the chat cannot take a message (no access yet).
 Future<void> showLashwanaHelp(
   BuildContext context, {
+  required LashwanaStrings strings,
   ValueChanged<String>? onAsk,
 }) => showModalBottomSheet<void>(
   context: context,
@@ -22,6 +24,7 @@ Future<void> showLashwanaHelp(
         maxChildSize: 0.95,
         builder:
             (_, scroll) => LashwanaHelp(
+              strings: strings,
               scroll: scroll,
               onAsk:
                   onAsk == null
@@ -35,52 +38,21 @@ Future<void> showLashwanaHelp(
 );
 
 class LashwanaHelp extends StatelessWidget {
-  const LashwanaHelp({super.key, this.scroll, this.onAsk});
+  const LashwanaHelp({
+    super.key,
+    required this.strings,
+    this.scroll,
+    this.onAsk,
+  });
 
+  final LashwanaStrings strings;
   final ScrollController? scroll;
   final ValueChanged<String>? onAsk;
 
-  static const sections = <_Section>[
-    _Section(
-      icon: Icons.document_scanner_outlined,
-      title: 'Read a document',
-      body:
-          'Tap the paperclip, then scan with the camera or upload a PDF, '
-          'photo or screenshot: an old policy, an RC, a renewal notice or '
-          "another insurer's quote. LashwanaAI says what it is and what to do "
-          'next.',
-      examples: [
-        'When does this policy expire?',
-        'Renew this policy',
-        'Explain what this policy covers',
-      ],
-    ),
-    _Section(
-      icon: Icons.calculate_outlined,
-      title: 'Calculate a premium',
-      body:
-          'Ask for any product. LashwanaAI opens the same calculator as the '
-          'app, fills in what you already said, and can save the result as a '
-          'quote.',
-      examples: [
-        'Calculate premium',
-        'Private car premium, 1200 cc petrol, IDV 6 lakh',
-        'Two wheeler premium for a 150 cc bike',
-        'Health insurance for a family of four',
-      ],
-    ),
-    _Section(
-      icon: Icons.lightbulb_outline,
-      title: 'Ask about insurance',
-      body:
-          'Covers, add-ons, claims and rules, answered from the InsureFlowAI '
-          'knowledge hub.',
-      examples: [
-        'What does Zero Dep cover?',
-        'How does NCB work when I change insurer?',
-        'What is the difference between OD and TP?',
-      ],
-    ),
+  List<_Section> get _sections => [
+    _Section(Icons.document_scanner_outlined, strings.helpDocument),
+    _Section(Icons.calculate_outlined, strings.helpPremium),
+    _Section(Icons.lightbulb_outline, strings.helpQuestions),
   ];
 
   @override
@@ -96,7 +68,7 @@ class LashwanaHelp extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'How to use LashwanaAI',
+                strings.howToUse,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
@@ -108,11 +80,10 @@ class LashwanaHelp extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Type a question, tap one of the examples below, or attach a '
-          'document.',
+          strings.helpIntro,
           style: TextStyle(fontSize: 13, color: colors.textMuted, height: 1.4),
         ),
-        for (final s in sections) ...[
+        for (final s in _sections) ...[
           const SizedBox(height: 20),
           _SectionView(section: s, onAsk: onAsk),
         ],
@@ -135,10 +106,7 @@ class LashwanaHelp extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  "Your client's privacy: documents are read on this phone. "
-                  'Names, addresses, phone numbers, emails, PAN and Aadhaar '
-                  'are taken out before anything is sent. The chat is not '
-                  'stored; closing it deletes it.',
+                  strings.helpPrivacy,
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.45,
@@ -155,17 +123,10 @@ class LashwanaHelp extends StatelessWidget {
 }
 
 class _Section {
-  const _Section({
-    required this.icon,
-    required this.title,
-    required this.body,
-    required this.examples,
-  });
+  const _Section(this.icon, this.text);
 
   final IconData icon;
-  final String title;
-  final String body;
-  final List<String> examples;
+  final LashwanaHelpText text;
 }
 
 class _SectionView extends StatelessWidget {
@@ -196,19 +157,21 @@ class _SectionView extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(
-              section.title,
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w700,
-                color: colors.textMain,
+            Expanded(
+              child: Text(
+                section.text.title,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textMain,
+                ),
               ),
             ),
           ],
         ),
         const SizedBox(height: 8),
         Text(
-          section.body,
+          section.text.body,
           style: TextStyle(
             fontSize: 12.8,
             height: 1.45,
@@ -220,9 +183,9 @@ class _SectionView extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final e in section.examples)
+            for (final e in section.text.examples)
               ActionChip(
-                label: Text('“$e”'),
+                label: Text('“$e”', softWrap: true, maxLines: 2),
                 onPressed: onAsk == null ? null : () => onAsk!(e),
                 labelStyle: TextStyle(
                   fontSize: 12,

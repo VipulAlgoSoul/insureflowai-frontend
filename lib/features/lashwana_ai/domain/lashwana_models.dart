@@ -1,4 +1,5 @@
 import '../../../core/data/paged.dart';
+import 'lashwana_strings.dart';
 
 /// What the server says about this user and LashwanaAI
 /// (`GET /lashwana-ai/access/`). The server enforces it on every call; this
@@ -60,16 +61,16 @@ class LashwanaAttachment {
     removed: removed,
   );
 
-  String get meta {
+  String meta([LashwanaStrings s = LashwanaStrings.english]) {
     final p = pages;
-    final pageText = p == null || p == 0 ? '' : '$p page${p == 1 ? '' : 's'}';
+    final pageText = p == null || p == 0 ? '' : s.pages(p);
     final read = switch (readBy) {
-      'pdf_text' || 'ocr' => 'read on this phone',
+      'pdf_text' || 'ocr' => s.readOnPhone,
       _ => '',
     };
-    final privacy = removed.isEmpty ? '' : 'personal details removed';
+    final privacy = removed.isEmpty ? '' : s.detailsRemoved;
     return [
-      'Document',
+      s.document,
       pageText,
       read,
       privacy,
@@ -84,9 +85,12 @@ class LabelValue {
 }
 
 class LabelAmount {
-  const LabelAmount(this.label, this.amount);
+  const LabelAmount(this.label, this.amount, {this.includesAddons = false});
   final String label;
   final double amount;
+
+  /// The own-damage line, which the add-ons are part of.
+  final bool includesAddons;
 }
 
 /// A tag on the document card ("Renewal due", "Private Car"...).
@@ -183,7 +187,14 @@ class PremiumCard extends LashwanaCard {
     ],
     lines: [
       for (final l in _maps(j['lines']))
-        LabelAmount(asString(l['label']), asDouble(l['amount']) ?? 0),
+        LabelAmount(
+          asString(l['label']),
+          asDouble(l['amount']) ?? 0,
+          // The flag comes with translated labels; English ones say it.
+          includesAddons:
+              l['includes_addons'] == true ||
+              asString(l['label']).startsWith('Own damage'),
+        ),
     ],
     addons: [
       for (final a in _maps(j['addons']))
@@ -502,7 +513,10 @@ class QuoteFormCard extends LashwanaCard {
 
   /// What still has to be answered, as the agent reads it
   /// ("Zone", "Member 2: Age", "at least 1 family member").
-  List<String> missing(Map<String, Object?> values) {
+  List<String> missing(
+    Map<String, Object?> values, [
+    LashwanaStrings strings = LashwanaStrings.english,
+  ]) {
     final out = <String>[];
     final seen = <String, Object?>{};
     for (final f in visible(values)) {
@@ -519,7 +533,7 @@ class QuoteFormCard extends LashwanaCard {
           }
         }
         if (rows.length < f.min) {
-          out.add('at least ${f.min} ${f.itemLabel.toLowerCase()}');
+          out.add(strings.atLeast(f.min, f.itemLabel));
         }
       } else if (f.required && _blank(v)) {
         out.add(f.label);

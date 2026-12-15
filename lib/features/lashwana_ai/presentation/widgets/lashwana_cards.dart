@@ -11,6 +11,7 @@ import '../../../quotes/presentation/quotes_controller.dart';
 import '../../../renewals/data/renewal_register.dart';
 import '../../../renewals/domain/renewal.dart';
 import '../../domain/lashwana_models.dart';
+import '../lashwana_controller.dart';
 import 'lashwana_brand.dart';
 import 'lashwana_quote_form.dart';
 
@@ -188,6 +189,7 @@ class _DocumentCardViewState extends State<_DocumentCardView> {
   Widget build(BuildContext context) {
     final card = widget.card;
     final colors = context.colors;
+    final s = context.select((LashwanaController c) => c.strings);
     return _Shell(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -226,8 +228,10 @@ class _DocumentCardViewState extends State<_DocumentCardView> {
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        'In your renewal register (${row.clientName}, '
-                        '${RenewalStatus.label(row.status)})',
+                        s.inRegister(
+                          row.clientName,
+                          RenewalStatus.label(row.status),
+                        ),
                         style: TextStyle(fontSize: 11, color: colors.textMuted),
                       ),
                     ),
@@ -277,6 +281,7 @@ class _PremiumCardView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final s = context.select((LashwanaController c) => c.strings);
     return _Shell(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -291,12 +296,14 @@ class _PremiumCardView extends StatelessWidget {
                 color: LashwanaBrand.indigo,
               ),
               const SizedBox(width: 6),
-              Text(
-                '${card.product} premium',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: colors.textMain,
+              Expanded(
+                child: Text(
+                  s.productPremium(card.product),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: colors.textMain,
+                  ),
                 ),
               ),
             ],
@@ -307,7 +314,7 @@ class _PremiumCardView extends StatelessWidget {
           for (final l in card.lines) ...[
             _MoneyRow(l.label, l.amount),
             // Add-ons are part of the own-damage line, shown as its detail.
-            if (l.label.startsWith('Own damage'))
+            if (l.includesAddons)
               for (final a in card.addons)
                 _MoneyRow(a.label, a.amount, indent: true),
           ],
@@ -315,7 +322,7 @@ class _PremiumCardView extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Divider(height: 1, color: colors.border),
           ),
-          _MoneyRow('Net premium', card.netPremium),
+          _MoneyRow(s.netPremium, card.netPremium),
           _MoneyRow('GST', card.gst),
           const SizedBox(height: 4),
           Container(
@@ -329,7 +336,7 @@ class _PremiumCardView extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Total premium',
+                    s.totalPremium,
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       color: LashwanaBrand.softInk(context),
@@ -359,9 +366,9 @@ class _PremiumCardView extends StatelessWidget {
                   borderRadius: BorderRadius.circular(22),
                 ),
               ),
-              onPressed: () => onSend('Save this as a quote'),
+              onPressed: () => onSend(s.saveAsQuoteMessage),
               icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-              label: const Text('Save as quote'),
+              label: Text(s.saveAsQuote),
             ),
           ),
         ],
@@ -413,6 +420,7 @@ class _QuoteSavedView extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final t = LashwanaBrand.tone(context, 'success');
+    final s = context.select((LashwanaController c) => c.strings);
     return _Shell(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -431,7 +439,7 @@ class _QuoteSavedView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Quote ${card.quoteNumber} saved',
+                      s.quoteSaved(card.quoteNumber),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -461,7 +469,7 @@ class _QuoteSavedView extends StatelessWidget {
               ),
               onPressed: () => _open(context),
               icon: const Icon(Icons.open_in_new, size: 16),
-              label: const Text('Open quote & share PDF'),
+              label: Text(s.openQuote),
             ),
           ),
         ],
