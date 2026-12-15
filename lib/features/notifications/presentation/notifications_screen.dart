@@ -10,8 +10,8 @@ import '../domain/app_notification.dart';
 import 'notifications_controller.dart';
 
 /// The bell's screen: the user's notifications, newest first. Opening a
-/// notification marks it read. Usage and limit notices have "See plans",
-/// which opens the plans and their details (paid on the website).
+/// notification marks it read. Usage notices and discount offers have "See
+/// plans", which opens the plans and their details (paid on the website).
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -107,6 +107,8 @@ class _NotificationCard extends StatelessWidget {
     final accent =
         n.type == 'usage'
             ? (isLimit ? colors.danger : colors.warning)
+            : n.isOffer
+            ? colors.success
             : colors.primary;
 
     return Material(
@@ -129,6 +131,8 @@ class _NotificationCard extends StatelessWidget {
               Icon(
                 n.type == 'usage'
                     ? Icons.data_usage_rounded
+                    : n.isOffer
+                    ? Icons.local_offer_outlined
                     : Icons.notifications_rounded,
                 color: accent,
                 size: 22,
@@ -156,7 +160,7 @@ class _NotificationCard extends StatelessWidget {
                         height: 1.35,
                       ),
                     ),
-                    if (n.type == 'usage') ...[
+                    if (n.type == 'usage' || n.isOffer) ...[
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
                         onPressed: () {
