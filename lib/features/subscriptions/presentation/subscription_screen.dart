@@ -546,6 +546,55 @@ class _UsageRow extends StatelessWidget {
   }
 }
 
+/// "50% off · ₹150 for the first month, then ₹300 a month" on a plan card.
+class _OfferBanner extends StatelessWidget {
+  const _OfferBanner({required this.offer});
+
+  final PlanOffer offer;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.success.withValues(alpha: 0.10),
+        border: Border.all(color: colors.success.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(AppRadius.badge),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.local_offer_outlined, size: 16, color: colors.success),
+              const SizedBox(width: 8),
+              Text(
+                offer.label,
+                style: TextStyle(
+                  color: colors.success,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${offer.priceLabel} ${offer.terms}',
+            style: TextStyle(
+              color: colors.textMain,
+              fontSize: 12.5,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A plan card from the admin's Subscription plans: name, price, what's
 /// included, each server-checked feature ticked or crossed, and the limits.
 class _AdminPlanCard extends StatelessWidget {
@@ -564,6 +613,8 @@ class _AdminPlanCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final d = details;
+    // A Play build has nowhere to buy the plan, so it shows no offer.
+    final offer = AppConfig.webPlans && !isCurrent ? d.offer : null;
 
     Widget line(
       IconData icon,
@@ -641,13 +692,19 @@ class _AdminPlanCard extends StatelessWidget {
                 Text(
                   d.priceLabel,
                   style: TextStyle(
-                    color: colors.textMain,
+                    color: offer == null ? colors.textMain : colors.textMuted,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
+                    decoration:
+                        offer == null ? null : TextDecoration.lineThrough,
                   ),
                 ),
             ],
           ),
+          if (offer != null) ...[
+            const SizedBox(height: 10),
+            _OfferBanner(offer: offer),
+          ],
           if (d.tagline.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(

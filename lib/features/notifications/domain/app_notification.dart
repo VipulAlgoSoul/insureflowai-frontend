@@ -6,6 +6,7 @@ class AppNotification {
     required this.title,
     required this.message,
     required this.isRead,
+    this.link = '',
     this.createdAt,
   });
 
@@ -16,6 +17,7 @@ class AppNotification {
         title: json['title'] as String? ?? '',
         message: json['message'] as String? ?? '',
         isRead: json['is_read'] == true,
+        link: json['link'] as String? ?? '',
         createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
       );
 
@@ -27,7 +29,13 @@ class AppNotification {
   final String title;
   final String message;
   final bool isRead;
+
+  /// A website path. Never opened by the app; it only tells an offer apart.
+  final String link;
   final DateTime? createdAt;
+
+  /// A discount on a higher plan (backend `users/services/offers.py`).
+  bool get isOffer => type == 'billing' && link.contains('offer=1');
 
   AppNotification copyWith({bool? isRead}) => AppNotification(
     id: id,
@@ -35,6 +43,7 @@ class AppNotification {
     title: title,
     message: message,
     isRead: isRead ?? this.isRead,
+    link: link,
     createdAt: createdAt,
   );
 }

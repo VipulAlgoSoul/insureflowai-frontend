@@ -105,6 +105,7 @@ class PlanDetails {
     this.limits = const {},
     this.features = const {},
     this.featureLabels = const {},
+    this.offer,
   });
 
   factory PlanDetails.fromJson(Map<String, dynamic> json) {
@@ -135,6 +136,12 @@ class PlanDetails {
         for (final e in map(json['feature_labels']).entries)
           e.key: '${e.value}',
       },
+      offer:
+          json['offer'] is Map
+              ? PlanOffer.fromJson(
+                Map<String, dynamic>.from(json['offer'] as Map),
+              )
+              : null,
     );
   }
 
@@ -148,6 +155,30 @@ class PlanDetails {
   final Map<String, int?> limits;
   final Map<String, bool> features;
   final Map<String, String> featureLabels;
+
+  /// A running discount. The server sends it only to users on a lower plan,
+  /// so the app shows whatever it gets and decides nothing.
+  final PlanOffer? offer;
+}
+
+/// A plan's discount, worded by the server: "50% off", "₹150",
+/// "for the first month, then ₹300 a month".
+class PlanOffer {
+  const PlanOffer({
+    required this.label,
+    required this.priceLabel,
+    required this.terms,
+  });
+
+  factory PlanOffer.fromJson(Map<String, dynamic> json) => PlanOffer(
+    label: json['label'] as String? ?? '',
+    priceLabel: json['price_label'] as String? ?? '',
+    terms: json['terms'] as String? ?? '',
+  );
+
+  final String label;
+  final String priceLabel;
+  final String terms;
 }
 
 enum SubscriptionStatus {
