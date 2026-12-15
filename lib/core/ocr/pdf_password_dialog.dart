@@ -5,15 +5,34 @@ Future<String?> askPdfPassword(
   BuildContext context, {
   required String fileName,
   required String message,
+  String fieldLabel = 'PDF password',
+  String cancelLabel = 'Cancel',
+  String openLabel = 'Open',
 }) => showDialog<String>(
   context: context,
-  builder: (_) => _PdfPasswordDialog(fileName: fileName, message: message),
+  builder:
+      (_) => _PdfPasswordDialog(
+        fileName: fileName,
+        message: message,
+        fieldLabel: fieldLabel,
+        cancelLabel: cancelLabel,
+        openLabel: openLabel,
+      ),
 );
 
 class _PdfPasswordDialog extends StatefulWidget {
-  const _PdfPasswordDialog({required this.fileName, required this.message});
+  const _PdfPasswordDialog({
+    required this.fileName,
+    required this.message,
+    required this.fieldLabel,
+    required this.cancelLabel,
+    required this.openLabel,
+  });
   final String fileName;
   final String message;
+  final String fieldLabel;
+  final String cancelLabel;
+  final String openLabel;
 
   @override
   State<_PdfPasswordDialog> createState() => _PdfPasswordDialogState();
@@ -41,7 +60,7 @@ class _PdfPasswordDialogState extends State<_PdfPasswordDialog> {
           controller: _text,
           autofocus: true,
           obscureText: true,
-          decoration: const InputDecoration(labelText: 'PDF password'),
+          decoration: InputDecoration(labelText: widget.fieldLabel),
           onSubmitted: (v) => Navigator.pop(context, v),
         ),
       ],
@@ -49,11 +68,11 @@ class _PdfPasswordDialogState extends State<_PdfPasswordDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(widget.cancelLabel),
       ),
       TextButton(
         onPressed: () => Navigator.pop(context, _text.text),
-        child: const Text('Open'),
+        child: Text(widget.openLabel),
       ),
     ],
   );

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/ocr/device_document_reader.dart';
@@ -6,6 +7,7 @@ import '../../../core/ocr/document_picker.dart';
 import '../../../core/privacy/pii_redactor.dart';
 import '../data/lashwana_repository.dart';
 import '../domain/lashwana_models.dart';
+import '../domain/lashwana_strings.dart';
 
 /// Where the assistant is on screen: the floating button, the open chat, or
 /// the bar a minimised chat leaves behind.
@@ -31,10 +33,15 @@ class LashwanaController extends ChangeNotifier {
     DocumentReader? reader,
     DocumentPicker? picker,
     Future<Iterable<String>> Function(int userId)? clientNames,
-  }) : _repo = repository,
+    LashwanaLanguage? language,
+  }) : _language = language ?? LashwanaLanguage.fallback,
+       _languageLoaded = language != null,
+       _repo = repository,
        _clientNames = clientNames,
        _reader = reader ?? const DeviceDocumentReader(),
-       _picker = picker ?? DocumentPicker();
+       _picker = picker ?? DocumentPicker() {
+    _repo.language = _language;
+  }
 
   final LashwanaRepository _repo;
   final DocumentReader _reader;
@@ -44,6 +51,16 @@ class LashwanaController extends ChangeNotifier {
   /// Pages read from one PDF for the chat.
   static const maxPages = 6;
 
+  /// Where the chosen language is kept, on this phone.
+  static const languageKey = 'ifa_lashwana_language';
+
+  LashwanaLanguage _language;
+  bool _languageLoaded;
+
+  /// Numbers each [_start], so one overtaken by a language change, a message
+  /// or closing the chat cannot replace what came after it.
+  int _startNo = 0;
+
   LashwanaView _view = LashwanaView.closed;
   LashwanaAccess? _access;
   String? _conversation;
@@ -51,19 +68,22 @@ class LashwanaController extends ChangeNotifier {
   final List<LashwanaMessage> _messages = [];
   bool _starting = false;
   bool _busy = false;
-  String _busyLabel = '';
+  LashwanaBusy _busyWith = LashwanaBusy.thinking;
   bool _attachOpen = false;
   String? _error;
   PasswordRequest? _passwordRequest;
+
+  LashwanaLanguage get language => _language;
+  LashwanaStrings get strings => LashwanaStrings(_language);
 
   LashwanaView get view => _view;
   LashwanaAccess? get access => _access;
   List<LashwanaMessage> get messages => List.unmodifiable(_messages);
   bool get isStarting => _starting;
   bool get isBusy => _busy;
-  String get busyLabel => _busyLabel;
+  String get busyLabel => strings.busy(_busyWith);
   bool get attachOpen => _attachOpen;
-  String? get error => _error;
+  String? get error => _error == null ? null : strings.error(_error!);
 
   /// Set while a locked PDF waits for its password; the panel asks for it
   /// and calls [submitPassword] or [cancelPassword].
@@ -81,13 +101,15 @@ class LashwanaController extends ChangeNotifier {
     for (final m in _messages.reversed) {
       for (final c in m.cards) {
         if (c is DocumentCard && c.tags.isNotEmpty) {
-          return '${c.tags.map((t) => t.label).join(' · ')} — tap to continue';
+          return '${c.tags.map((t) => t.label).join(' · ')} — ${strings.tapToContinue}';
         }
-        if (c is PremiumCard) return 'Premium ready — tap to continue';
-        if (c is QuoteSavedCard) return 'Quote ${c.quoteNumber} saved';
+        if (c is PremiumCard) {
+          return '${strings.premiumReady} — ${strings.tapToContinue}';
+        }
+        if (c is QuoteSavedCard) return strings.quoteSaved(c.quoteNumber);
       }
     }
-    return _busy ? 'Working on it…' : 'Tap to continue chatting';
+    return _busy ? strings.workingOnIt : strings.continueChatting;
   }
 
   /// Opens (or restores) the chat for [userId], starting one the first time.
@@ -98,7 +120,46 @@ class LashwanaController extends ChangeNotifier {
     _view = LashwanaView.open;
     _error = null;
     notifyListeners();
-    if (_conversation == null) await _start();
+    await _loadLanguage();
+    if (_conversation == null && !_starting) await _start();
+  }
+
+  /// The language chosen last time, read once.
+  Future<void> _loadLanguage() async {
+    if (_languageLoaded) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // Chosen on the switch while this was being read: that choice stands.
+      if (_languageLoaded) return;
+      _use(LashwanaLanguage.fromCode(prefs.getString(languageKey)));
+    } catch (_) {
+      // Not readable: the default language.
+    }
+    _languageLoaded = true;
+    notifyListeners();
+  }
+
+  void _use(LashwanaLanguage language) {
+    _language = language;
+    _repo.language = language;
+  }
+
+  /// Switches the chat's language. The app's words change at once and the
+  /// next replies come in it; messages already there stay as written. A chat
+  /// with nothing asked yet starts again, for its greeting in [language].
+  Future<void> setLanguage(LashwanaLanguage language) async {
+    _languageLoaded = true;
+    if (language == _language) return;
+    _use(language);
+    notifyListeners();
+    final restart = hasConversation || _busy ? null : _start();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(languageKey, language.code);
+    } catch (_) {
+      // Still used now; only the next launch forgets it.
+    }
+    await restart;
   }
 
   void minimise() {
@@ -135,23 +196,29 @@ class LashwanaController extends ChangeNotifier {
   Future<void> retryStart() => _start();
 
   Future<void> _start() async {
+    final no = ++_startNo;
     _starting = true;
     _error = null;
     notifyListeners();
     try {
-      _access = await _repo.access();
-      if (_access!.allowed) {
+      final access = await _repo.access();
+      if (no != _startNo) return;
+      _access = access;
+      if (access.allowed) {
         final turn = await _repo.start();
+        if (no != _startNo) return;
         _conversation = turn.conversation;
         _messages
           ..clear()
           ..addAll(turn.messages);
       }
     } on ApiException catch (e) {
-      _error = e.message;
+      if (no == _startNo) _error = e.message;
     } finally {
-      _starting = false;
-      notifyListeners();
+      if (no == _startNo) {
+        _starting = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -160,7 +227,11 @@ class LashwanaController extends ChangeNotifier {
     final conversation = _conversation;
     if (trimmed.isEmpty || conversation == null || _busy) return;
     final local = LashwanaMessage.local(text: trimmed);
-    await _run(local, 'Thinking…', () => _repo.sendText(conversation, trimmed));
+    await _run(
+      local,
+      LashwanaBusy.thinking,
+      () => _repo.sendText(conversation, trimmed),
+    );
   }
 
   /// A filled quote form. The server shows the agent's own summary line, so
@@ -170,7 +241,7 @@ class LashwanaController extends ChangeNotifier {
     if (conversation == null || _busy) return;
     await _run(
       null,
-      'Calculating…',
+      LashwanaBusy.calculating,
       () => _repo.sendForm(conversation, product, values),
     );
   }
@@ -205,7 +276,7 @@ class LashwanaController extends ChangeNotifier {
       text: '',
       attachment: LashwanaAttachment(name: doc.name),
     );
-    await _run(local, 'Reading it on this phone…', () async {
+    await _run(local, LashwanaBusy.reading, () async {
       final DeviceReading reading;
       try {
         reading = await _reader.read(
@@ -231,7 +302,7 @@ class LashwanaController extends ChangeNotifier {
       final redaction = PiiRedactor(
         knownNames: await _registerNames(),
       ).redact(reading.text);
-      _busyLabel = 'Working out what it is…';
+      _busyWith = LashwanaBusy.identifying;
       notifyListeners();
       final turn = await _repo.sendDocument(
         conversation,
@@ -287,12 +358,15 @@ class LashwanaController extends ChangeNotifier {
   /// [local].
   Future<void> _run(
     LashwanaMessage? local,
-    String label,
+    LashwanaBusy busyWith,
     Future<LashwanaTurn?> Function() call,
   ) async {
     if (local != null) _messages.add(local);
     _busy = true;
-    _busyLabel = label;
+    _busyWith = busyWith;
+    // A greeting still being fetched must not replace this message.
+    _startNo++;
+    _starting = false;
     _error = null;
     notifyListeners();
     try {
@@ -334,6 +408,7 @@ class LashwanaController extends ChangeNotifier {
   }
 
   void _resetLocal() {
+    _startNo++;
     _conversation = null;
     _passwordRequest = null;
     _messages.clear();

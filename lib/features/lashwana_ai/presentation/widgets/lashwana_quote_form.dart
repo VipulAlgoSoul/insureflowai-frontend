@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../../core/format/money.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/lashwana_models.dart';
+import '../../domain/lashwana_strings.dart';
+import '../lashwana_controller.dart';
 import 'lashwana_brand.dart';
 
 /// Called with the product and the form's values when the agent taps
@@ -75,6 +78,9 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
   };
 
   QuoteFormCard get _card => widget.card;
+
+  /// Set on every build, from the chat's language.
+  LashwanaStrings _s = LashwanaStrings.english;
 
   @override
   void dispose() {
@@ -156,26 +162,25 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
   }
 
   /// "Yuva Bharat premium" → "Yuva Bharat".
-  String get _product => _card.title.replaceAll(RegExp(r'\s+premium$'), '');
+  String get _product =>
+      _card.title.replaceAll(RegExp(r'\s+(premium|പ്രീമിയം)$'), '');
 
   void _chatInstead() {
     setState(() {
       _closed = true;
       _chatting = true;
     });
-    widget.onChat?.call(
-      "I'd rather chat about this. Ask me the $_product questions one at a time.",
-    );
+    widget.onChat?.call(_s.chatInsteadMessage(_product));
   }
 
   Widget _folded(BuildContext context) {
     final colors = context.colors;
     final note =
         _sent
-            ? 'Sent'
+            ? _s.sent
             : _chatting
-            ? 'Answering in chat instead'
-            : 'Closed';
+            ? _s.answeringInChat
+            : _s.closed;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
@@ -197,7 +202,7 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
           TextButton(
             key: const ValueKey('lashwana-form-reopen'),
             onPressed: () => setState(() => _closed = false),
-            child: const Text('Open form'),
+            child: Text(_s.openForm),
           ),
         ],
       ),
@@ -207,10 +212,11 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    _s = context.select((LashwanaController c) => c.strings);
     if (_closed) return _folded(context);
     final colors = context.colors;
     final fields = _card.visible(_values);
-    final missing = _card.missing(_values);
+    final missing = _card.missing(_values, _s);
     final canSend = !_sent && missing.isEmpty && widget.onSubmit != null;
     return Container(
       width: double.infinity,
@@ -248,7 +254,7 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
               ),
               IconButton(
                 key: const ValueKey('lashwana-form-close'),
-                tooltip: 'Close form',
+                tooltip: _s.closeForm,
                 visualDensity: VisualDensity.compact,
                 icon: Icon(
                   Icons.close_rounded,
@@ -271,9 +277,12 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
                 ),
                 onPressed: _chatInstead,
                 icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
-                label: const Text(
-                  "I'd rather chat about this",
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                label: Text(
+                  _s.chatInstead,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -294,8 +303,7 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
-                'Still needed: ${missing.take(4).join(', ')}'
-                '${missing.length > 4 ? ' and ${missing.length - 4} more' : ''}',
+                _s.stillNeeded(missing),
                 style: TextStyle(fontSize: 11.5, color: colors.textMuted),
               ),
             ),
@@ -316,7 +324,7 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
                 _sent ? Icons.check_rounded : Icons.calculate_outlined,
                 size: 18,
               ),
-              label: Text(_sent ? 'Sent' : _card.submitLabel),
+              label: Text(_sent ? _s.sent : _card.submitLabel),
             ),
           ),
         ],
@@ -412,7 +420,7 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
                     ),
                     if (rows.length > f.min)
                       IconButton(
-                        tooltip: 'Remove ${f.itemLabel.toLowerCase()} ${i + 1}',
+                        tooltip: _s.removeRow(f.itemLabel, i + 1),
                         visualDensity: VisualDensity.compact,
                         icon: Icon(
                           Icons.close_rounded,
@@ -596,7 +604,7 @@ class _LashwanaQuoteFormState extends State<LashwanaQuoteForm>
           children: [
             Expanded(
               child: Text(
-                parsed == null ? 'Choose a date' : _pretty(parsed),
+                parsed == null ? _s.chooseDate : _pretty(parsed),
                 style: TextStyle(
                   fontSize: 15,
                   color: parsed == null ? colors.textMuted : colors.textMain,

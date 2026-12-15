@@ -5,6 +5,7 @@ import '../../../core/ocr/pdf_password_dialog.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../subscriptions/presentation/subscription_screen.dart';
 import '../domain/lashwana_models.dart';
+import '../domain/lashwana_strings.dart';
 import 'lashwana_controller.dart';
 import 'widgets/lashwana_brand.dart';
 import 'widgets/lashwana_cards.dart';
@@ -23,6 +24,31 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   bool _askingPassword = false;
+
+  /// How far the sheet has been pulled down, and whether a finger holds it.
+  double _pulled = 0;
+  bool _pulling = false;
+
+  void _pullStart(DragStartDetails _) {
+    _focus.unfocus();
+    setState(() => _pulling = true);
+  }
+
+  void _pullBy(DragUpdateDetails d) => setState(
+    () => _pulled = (_pulled + d.delta.dy).clamp(0, double.infinity),
+  );
+
+  /// Far or fast enough minimises the chat; otherwise it springs back.
+  void _pullEnd(LashwanaController c, double velocity) {
+    if (_pulled > 120 || (_pulled > 10 && velocity > 700)) {
+      c.minimise();
+      return;
+    }
+    setState(() {
+      _pulling = false;
+      _pulled = 0;
+    });
+  }
 
   @override
   void dispose() {
@@ -43,11 +69,15 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
     final request = c.passwordRequest;
     if (request == null || _askingPassword) return;
     _askingPassword = true;
+    final s = c.strings;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final password = await askPdfPassword(
         context,
         fileName: request.document.name,
-        message: request.reason.message,
+        message: s.pdfPasswordAsk(wrong: request.reason.wrongPassword),
+        fieldLabel: s.pdfPassword,
+        cancelLabel: s.cancel,
+        openLabel: s.open,
       );
       _askingPassword = false;
       if (!mounted) return;
@@ -70,7 +100,7 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
       color: Colors.transparent,
       child: Stack(
         children: [
-          // Dimmed app behind; a tap minimises, as the header's chevron does.
+          // Dimmed app behind; a tap minimises, as pulling the sheet down does.
           Positioned.fill(
             child: GestureDetector(
               onTap: c.minimise,
@@ -82,7 +112,11 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
             right: 0,
             top: media.padding.top + 12,
             bottom: 0,
-            child: Container(
+            child: AnimatedContainer(
+              duration:
+                  _pulling ? Duration.zero : const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              transform: Matrix4.translationValues(0, _pulled, 0),
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 color: LashwanaBrand.panel(context),
@@ -103,16 +137,33 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
                 padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
                 child: Column(
                   children: [
-                    _Header(
-                      controller: c,
-                      onHelp:
-                          () => showLashwanaHelp(
-                            context,
-                            onAsk:
-                                (c.access?.allowed ?? false)
-                                    ? (t) => _send(c, t)
-                                    : null,
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onVerticalDragStart: _pullStart,
+                      onVerticalDragUpdate: _pullBy,
+                      onVerticalDragEnd:
+                          (d) => _pullEnd(c, d.primaryVelocity ?? 0),
+                      onVerticalDragCancel: () => _pullEnd(c, 0),
+                      child: Column(
+                        children: [
+                          _Grabber(
+                            label: c.strings.minimiseChat,
+                            onTap: c.minimise,
                           ),
+                          _Header(
+                            controller: c,
+                            onHelp:
+                                () => showLashwanaHelp(
+                                  context,
+                                  strings: c.strings,
+                                  onAsk:
+                                      (c.access?.allowed ?? false)
+                                          ? (t) => _send(c, t)
+                                          : null,
+                                ),
+                          ),
+                        ],
+                      ),
                     ),
                     Divider(height: 1, color: colors.border),
                     Expanded(child: _body(context, c)),
@@ -122,6 +173,7 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
                         controller: _input,
                         focus: _focus,
                         busy: c.isBusy,
+                        strings: c.strings,
                         onAttach: c.toggleAttach,
                         onSend: () => _send(c),
                         bottomInset:
@@ -142,6 +194,7 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
 
   Widget _body(BuildContext context, LashwanaController c) {
     final access = c.access;
+    final s = c.strings;
     if (c.isStarting && c.messages.isEmpty) {
       return const Center(
         child: CircularProgressIndicator(color: LashwanaBrand.indigo),
@@ -150,8 +203,8 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
     if (access == null) {
       return _Notice(
         icon: Icons.cloud_off_outlined,
-        message: c.error ?? 'LashwanaAI could not be reached.',
-        action: 'Try again',
+        message: c.error ?? s.unreachable,
+        action: s.tryAgain,
         onAction: c.retryStart,
       );
     }
@@ -159,9 +212,9 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
       // Plan includes LashwanaAI, but this month's tokens are used up.
       return _Notice(
         icon: Icons.data_usage_rounded,
-        title: "This month's allowance is used up",
+        title: s.allowanceUsedUp,
         message: access.message,
-        action: 'See plans',
+        action: s.seePlans,
         onAction:
             () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -174,11 +227,9 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
       return access.upgradeRequired
           ? _Notice(
             icon: Icons.workspace_premium_outlined,
-            title: 'LashwanaAI is a premium feature',
-            message:
-                '${access.message}\n\nRead policies and RCs, price Private Car '
-                'quotes by chat, and get answers from the knowledge hub.',
-            action: 'See plans',
+            title: s.premiumFeature,
+            message: '${access.message}\n\n${s.premiumFeatureBody}',
+            action: s.seePlans,
             onAction:
                 () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -192,6 +243,111 @@ class _LashwanaChatPanelState extends State<LashwanaChatPanel> {
   }
 }
 
+/// The bar that says the sheet can be pulled down. Screen readers, which
+/// cannot pull, get it as a button.
+class _Grabber extends StatelessWidget {
+  const _Grabber({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: label,
+    button: true,
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Center(
+        child: Container(
+          width: 36,
+          height: 4,
+          decoration: BoxDecoration(
+            color: context.colors.textMuted.withValues(alpha: 0.4),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Malayalam or English, for everything in the chat from here on.
+class _LanguageMenu extends StatelessWidget {
+  const _LanguageMenu({required this.controller});
+
+  final LashwanaController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final selected = controller.language;
+    return PopupMenuButton<LashwanaLanguage>(
+      key: const ValueKey('lashwana-language'),
+      tooltip: controller.strings.chatLanguage,
+      position: PopupMenuPosition.under,
+      color: LashwanaBrand.panel(context),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      onSelected: controller.setLanguage,
+      itemBuilder:
+          (_) => [
+            for (final l in LashwanaLanguage.values)
+              PopupMenuItem(
+                key: ValueKey('lashwana-language-${l.code}'),
+                value: l,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l.label,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight:
+                              l == selected ? FontWeight.w700 : FontWeight.w500,
+                          color: colors.textMain,
+                        ),
+                      ),
+                    ),
+                    if (l == selected)
+                      const Icon(
+                        Icons.check_rounded,
+                        size: 18,
+                        color: LashwanaBrand.indigo,
+                      ),
+                  ],
+                ),
+              ),
+          ],
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.only(left: 12, right: 6),
+        decoration: BoxDecoration(
+          color: colors.bgControl,
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              selected.short,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: colors.textSecondary,
+              ),
+            ),
+            Icon(
+              Icons.arrow_drop_down_rounded,
+              size: 20,
+              color: colors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Header extends StatelessWidget {
   const _Header({required this.controller, required this.onHelp});
   final LashwanaController controller;
@@ -200,6 +356,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final s = controller.strings;
     Widget roundButton(IconData icon, String label, VoidCallback onTap) =>
         Semantics(
           label: label,
@@ -231,6 +388,8 @@ class _Header extends StatelessWidget {
               children: [
                 Text(
                   'LashwanaAI',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -251,9 +410,7 @@ class _Header extends StatelessWidget {
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        controller.isBusy
-                            ? controller.busyLabel
-                            : 'Online · reads documents, answers anything',
+                        controller.isBusy ? controller.busyLabel : s.online,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 11,
@@ -266,15 +423,11 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
-          roundButton(Icons.help_outline, 'How to use LashwanaAI', onHelp),
+          _LanguageMenu(controller: controller),
           const SizedBox(width: 6),
-          roundButton(
-            Icons.keyboard_arrow_down,
-            'Minimise chat',
-            controller.minimise,
-          ),
+          roundButton(Icons.help_outline, s.howToUse, onHelp),
           const SizedBox(width: 6),
-          roundButton(Icons.close, 'Close chat', () => _confirmClose(context)),
+          roundButton(Icons.close, s.closeChat, () => _confirmClose(context)),
         ],
       ),
     );
@@ -285,24 +438,21 @@ class _Header extends StatelessWidget {
       await controller.close();
       return;
     }
+    final s = controller.strings;
     final ok = await showDialog<bool>(
       context: context,
       builder:
           (ctx) => AlertDialog(
-            title: const Text('End this chat?'),
-            content: const Text(
-              'The conversation and any document details read in it are kept '
-              'only on this phone, and are deleted now. Saved quotes stay in '
-              'My Quotes.',
-            ),
+            title: Text(s.endTitle),
+            content: Text(s.endBody),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Keep'),
+                child: Text(s.keep),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('End chat'),
+                child: Text(s.endChat),
               ),
             ],
           ),
@@ -347,6 +497,7 @@ class _Messages extends StatelessWidget {
     if (!c.hasConversation && !c.isBusy) {
       items.add(
         _Starter(
+          strings: c.strings,
           onScan: c.scanWithCamera,
           onUpload: c.pickFile,
           suggestions: c.suggestions,
@@ -354,13 +505,17 @@ class _Messages extends StatelessWidget {
         ),
       );
     } else if (c.suggestions.isNotEmpty) {
-      items.add(
-        _Replies(replies: c.suggestions, onTap: onSend),
-      );
+      items.add(_Replies(replies: c.suggestions, onTap: onSend));
     }
     if (c.isBusy) items.add(_Typing(label: c.busyLabel));
     if (c.error case final error?) {
-      items.add(_ErrorNote(message: error, onDismiss: c.clearError));
+      items.add(
+        _ErrorNote(
+          message: error,
+          dismissLabel: c.strings.dismiss,
+          onDismiss: c.clearError,
+        ),
+      );
     }
 
     // Reversed, so the newest stays in view as the list grows.
@@ -434,6 +589,7 @@ class _UserBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final attachment = message.attachment;
+    final s = context.select((LashwanaController c) => c.strings);
     const radius = BorderRadius.only(
       topLeft: Radius.circular(16),
       topRight: Radius.circular(4),
@@ -490,7 +646,9 @@ class _UserBubble extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              message.pending ? 'Uploading…' : attachment.meta,
+                              message.pending
+                                  ? s.uploading
+                                  : attachment.meta(s),
                               style: const TextStyle(
                                 fontSize: 11,
                                 color: LashwanaBrand.indigoMuted,
@@ -525,12 +683,14 @@ class _UserBubble extends StatelessWidget {
 /// questions to try, each a full-width row with an icon.
 class _Starter extends StatelessWidget {
   const _Starter({
+    required this.strings,
     required this.onScan,
     required this.onUpload,
     required this.suggestions,
     required this.onSuggestion,
   });
 
+  final LashwanaStrings strings;
   final VoidCallback onScan;
   final VoidCallback onUpload;
   final List<String> suggestions;
@@ -538,11 +698,14 @@ class _Starter extends StatelessWidget {
 
   static IconData iconFor(String text) {
     final t = text.toLowerCase();
-    if (t.contains('premium') || t.contains('calculat') || t.contains('quote')) {
+    bool has(List<String> words) => words.any(t.contains);
+    if (has(const ['premium', 'calculat', 'quote', 'പ്രീമിയം', 'ക്വോട്ട'])) {
       return Icons.calculate_outlined;
     }
-    if (t.contains('renew')) return Icons.autorenew_rounded;
-    if (t.contains('cover') || t.startsWith('what') || t.startsWith('how')) {
+    if (has(const ['renew', 'പുതുക്ക'])) return Icons.autorenew_rounded;
+    if (t.startsWith('what') ||
+        t.startsWith('how') ||
+        has(const ['cover', 'കവർ', 'എന്ത', 'എങ്ങനെ'])) {
       return Icons.lightbulb_outline;
     }
     return Icons.chat_bubble_outline;
@@ -561,8 +724,8 @@ class _Starter extends StatelessWidget {
               Expanded(
                 child: _ActionTile(
                   icon: Icons.photo_camera_outlined,
-                  title: 'Scan with camera',
-                  subtitle: 'Policy, RC or notice',
+                  title: strings.scanWithCamera,
+                  subtitle: strings.scanHint,
                   onTap: onScan,
                 ),
               ),
@@ -570,8 +733,8 @@ class _Starter extends StatelessWidget {
               Expanded(
                 child: _ActionTile(
                   icon: Icons.upload_file_outlined,
-                  title: 'Upload a file',
-                  subtitle: 'PDF, photo or screenshot',
+                  title: strings.uploadFile,
+                  subtitle: strings.uploadHint,
                   onTap: onUpload,
                 ),
               ),
@@ -581,7 +744,7 @@ class _Starter extends StatelessWidget {
         if (suggestions.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(
-            'TRY ASKING',
+            strings.tryAsking,
             style: TextStyle(
               fontSize: 10.5,
               letterSpacing: 0.8,
@@ -785,8 +948,13 @@ class _Typing extends StatelessWidget {
 }
 
 class _ErrorNote extends StatelessWidget {
-  const _ErrorNote({required this.message, required this.onDismiss});
+  const _ErrorNote({
+    required this.message,
+    required this.dismissLabel,
+    required this.onDismiss,
+  });
   final String message;
+  final String dismissLabel;
   final VoidCallback onDismiss;
 
   @override
@@ -806,7 +974,7 @@ class _ErrorNote extends StatelessWidget {
             child: Text(message, style: TextStyle(fontSize: 12, color: t.fg)),
           ),
           IconButton(
-            tooltip: 'Dismiss',
+            tooltip: dismissLabel,
             onPressed: onDismiss,
             icon: Icon(Icons.close, size: 16, color: t.fg),
           ),
@@ -947,11 +1115,15 @@ class _AttachMenu extends StatelessWidget {
         children: [
           option(
             Icons.photo_camera_outlined,
-            'Camera',
+            controller.strings.camera,
             controller.scanWithCamera,
           ),
           const SizedBox(width: 8),
-          option(Icons.folder_outlined, 'Files', controller.pickFile),
+          option(
+            Icons.folder_outlined,
+            controller.strings.files,
+            controller.pickFile,
+          ),
         ],
       ),
     );
@@ -963,6 +1135,7 @@ class _Composer extends StatelessWidget {
     required this.controller,
     required this.focus,
     required this.busy,
+    required this.strings,
     required this.onAttach,
     required this.onSend,
     required this.bottomInset,
@@ -971,6 +1144,7 @@ class _Composer extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focus;
   final bool busy;
+  final LashwanaStrings strings;
   final VoidCallback onAttach;
   final VoidCallback onSend;
   final double bottomInset;
@@ -988,7 +1162,7 @@ class _Composer extends StatelessWidget {
         children: [
           _CircleButton(
             icon: Icons.add,
-            label: 'Attach document',
+            label: strings.attachDocument,
             background: LashwanaBrand.soft(context),
             foreground: LashwanaBrand.indigo,
             onTap: busy ? null : onAttach,
@@ -1004,7 +1178,7 @@ class _Composer extends StatelessWidget {
               onSubmitted: (_) => onSend(),
               style: TextStyle(fontSize: 13, color: colors.textMain),
               decoration: InputDecoration(
-                hintText: 'Ask LashwanaAI anything…',
+                hintText: strings.askAnything,
                 hintStyle: TextStyle(fontSize: 13, color: colors.textMuted),
                 isDense: true,
                 filled: true,
@@ -1034,7 +1208,7 @@ class _Composer extends StatelessWidget {
           const SizedBox(width: 8),
           _CircleButton(
             icon: Icons.arrow_forward,
-            label: 'Send',
+            label: strings.send,
             background: LashwanaBrand.indigo,
             foreground: Colors.white,
             onTap: busy ? null : onSend,
