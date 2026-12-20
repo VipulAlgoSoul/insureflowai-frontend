@@ -70,7 +70,6 @@ class ApiClient {
   /// Endpoints that must never carry a bearer token or be retried: they are
   /// how a token is obtained in the first place.
   static const _unauthenticatedPaths = {
-    AppConfig.login,
     AppConfig.googleSignIn,
     AppConfig.tokenRefresh,
     // Signing out sends the refresh token in the body; an expired access

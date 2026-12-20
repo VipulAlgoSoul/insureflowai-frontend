@@ -34,7 +34,7 @@ class CustomerDetails {
 }
 
 /// The customer box at the end of every calculator: name, mobile, email,
-/// (registration number), "Add this customer to CRM?" and Save.
+/// (registration number), "Also add to my CRM" and Save.
 ///
 /// [onSave] does the saving and returns an error message to show, or null
 /// when the quote was saved (the caller shows [showQuoteSavedDialog]).
@@ -148,7 +148,7 @@ class _CustomerSaveSectionState extends State<CustomerSaveSection> {
           contentPadding: EdgeInsets.zero,
           controlAffinity: ListTileControlAffinity.leading,
           title: Text(
-            'Add this customer to CRM?',
+            'Also add to my CRM (kept on this phone)',
             style: TextStyle(color: colors.textSecondary, fontSize: 14),
           ),
           onChanged: (v) => setState(() => _addToCrm = v ?? false),
@@ -201,7 +201,7 @@ Future<void> showQuoteSavedDialog(
           content: Text(
             'Quote #${quote.id} · Total '
             '${formatRupees(quote.totalPremium, decimals: 0)}'
-            '${quote.addedToCrm ? '\nCustomer added to CRM.' : ''}',
+            '${quote.crmNote}',
             textAlign: TextAlign.center,
           ),
           actions: [

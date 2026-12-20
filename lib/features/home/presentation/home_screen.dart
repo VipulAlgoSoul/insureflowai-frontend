@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/config/app_config.dart';
+import '../../../core/widgets/work_ui.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -155,6 +157,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _push(const CrmScreen());
       case 'ocr_scan':
         _push(const OcrScanScreen());
+      case 'reports':
+        // Reports are on the website only; it asks to sign in there.
+        openLink(context, AppConfig.webReportsUrl);
       case 'calculators':
         Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const CalculatorsHubScreen()),

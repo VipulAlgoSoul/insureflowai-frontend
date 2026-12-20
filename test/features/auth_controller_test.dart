@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:insureflowai/core/network/api_exception.dart';
 import 'package:insureflowai/features/auth/data/auth_repository.dart';
+import 'package:insureflowai/features/auth/data/google_identity.dart';
 import 'package:insureflowai/features/auth/domain/app_user.dart';
 import 'package:insureflowai/features/auth/presentation/auth_controller.dart';
 import 'package:insureflowai/features/subscriptions/domain/subscription_plan.dart';
@@ -13,6 +14,22 @@ const _user = AppUser(
   role: UserRole.agent,
   plan: SubscriptionPlan.basic,
 );
+
+/// Google's account picker, answering with a fixed Firebase token.
+class _FakeGoogle implements GoogleIdentity {
+  const _FakeGoogle();
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<String> firebaseIdToken() async => 'firebase-token';
+
+  @override
+  Future<void> signOut() async {}
+}
+
+const _google = _FakeGoogle();
 
 /// `implements` rather than a mocking package: the repository's surface is
 /// four methods, so a hand-written fake is clearer than generated mocks.
@@ -55,23 +72,9 @@ class _FakeAuthRepository implements AuthRepository {
 
   int signOutCalls = 0;
   int signInCalls = 0;
-  String? lastEmail;
-  String? lastPassword;
 
   @override
   Future<bool> hasStoredSession() async => storedSession;
-
-  @override
-  Future<AppUser> signIn({
-    required String email,
-    required String password,
-  }) async {
-    signInCalls++;
-    lastEmail = email;
-    lastPassword = password;
-    if (signInError != null) throw signInError!;
-    return signInResult!;
-  }
 
   @override
   Future<AppUser> signInWithGoogle(String firebaseIdToken) async {
@@ -107,7 +110,7 @@ void main() {
       'with no stored token, lands signed out without a network call',
       () async {
         final repo = _FakeAuthRepository(storedSession: false);
-        final controller = AuthController(repository: repo);
+        final controller = AuthController(repository: repo, googleIdentity: _google);
 
         await controller.restoreSession();
 
@@ -122,7 +125,7 @@ void main() {
         storedSession: true,
         profileResult: _user,
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
 
       await controller.restoreSession();
 
@@ -141,7 +144,7 @@ void main() {
           statusCode: 401,
         ),
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
 
       await controller.restoreSession();
 
@@ -163,7 +166,7 @@ void main() {
             kind: ApiErrorKind.network,
           ),
         );
-        final controller = AuthController(repository: repo);
+        final controller = AuthController(repository: repo, googleIdentity: _google);
 
         await controller.restoreSession();
 
@@ -174,17 +177,14 @@ void main() {
     );
   });
 
-  group('signIn', () {
+  group('signInWithGoogle', () {
     test('a successful sign-in exposes the user and notifies', () async {
       final repo = _FakeAuthRepository(signInResult: _user);
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
       var notifications = 0;
       controller.addListener(() => notifications++);
 
-      final ok = await controller.signIn(
-        email: 'fluttertest@insureflow.local',
-        password: 'FlutterTest@123',
-      );
+      final ok = await controller.signInWithGoogle();
 
       expect(ok, isTrue);
       expect(controller.status, AuthStatus.signedIn);
@@ -202,9 +202,9 @@ void main() {
           statusCode: 401,
         ),
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
 
-      final ok = await controller.signIn(email: 'a@b.com', password: 'wrong');
+      final ok = await controller.signInWithGoogle();
 
       expect(ok, isFalse);
       expect(controller.status, AuthStatus.signedOut);
@@ -215,22 +215,11 @@ void main() {
       );
     });
 
-    test('credentials are passed through untouched', () async {
-      final repo = _FakeAuthRepository(signInResult: _user);
-      final controller = AuthController(repository: repo);
-
-      await controller.signIn(email: 'Agent@Example.com ', password: 'p@ss');
-
-      // Trimming/normalising is the repository's job, not the controller's.
-      expect(repo.lastEmail, 'Agent@Example.com ');
-      expect(repo.lastPassword, 'p@ss');
-    });
-
     test('an unexpected exception is caught, not propagated', () async {
       final repo = _FakeAuthRepository(); // signInResult null -> throws
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
 
-      final ok = await controller.signIn(email: 'a@b.com', password: 'x');
+      final ok = await controller.signInWithGoogle();
 
       expect(ok, isFalse);
       expect(controller.status, AuthStatus.signedOut);
@@ -244,8 +233,8 @@ void main() {
           kind: ApiErrorKind.unauthorized,
         ),
       );
-      final controller = AuthController(repository: repo);
-      await controller.signIn(email: 'a@b.com', password: 'x');
+      final controller = AuthController(repository: repo, googleIdentity: _google);
+      await controller.signInWithGoogle();
 
       expect(controller.errorMessage, 'nope');
       controller.clearError();
@@ -256,8 +245,8 @@ void main() {
   group('session lifecycle', () {
     test('signOut clears the user and the stored token', () async {
       final repo = _FakeAuthRepository(signInResult: _user);
-      final controller = AuthController(repository: repo);
-      await controller.signIn(email: 'a@b.com', password: 'x');
+      final controller = AuthController(repository: repo, googleIdentity: _google);
+      await controller.signInWithGoogle();
 
       await controller.signOut();
 
@@ -270,8 +259,8 @@ void main() {
       'handleSessionExpired ejects a signed-in user with a reason',
       () async {
         final repo = _FakeAuthRepository(signInResult: _user);
-        final controller = AuthController(repository: repo);
-        await controller.signIn(email: 'a@b.com', password: 'x');
+        final controller = AuthController(repository: repo, googleIdentity: _google);
+        await controller.signInWithGoogle();
 
         controller.handleSessionExpired();
 
@@ -290,8 +279,8 @@ void main() {
           kind: ApiErrorKind.unauthorized,
         ),
       );
-      final controller = AuthController(repository: repo);
-      await controller.signIn(email: 'a@b.com', password: 'wrong');
+      final controller = AuthController(repository: repo, googleIdentity: _google);
+      await controller.signInWithGoogle();
 
       controller.handleSessionExpired();
 
@@ -314,8 +303,8 @@ void main() {
           plan: SubscriptionPlan.advanced,
         ),
       );
-      final controller = AuthController(repository: repo);
-      await controller.signIn(email: 'a@b.com', password: 'x');
+      final controller = AuthController(repository: repo, googleIdentity: _google);
+      await controller.signInWithGoogle();
       expect(controller.user!.plan, SubscriptionPlan.basic);
 
       await controller.refreshUser();
@@ -332,8 +321,8 @@ void main() {
           kind: ApiErrorKind.network,
         ),
       );
-      final controller = AuthController(repository: repo);
-      await controller.signIn(email: 'a@b.com', password: 'x');
+      final controller = AuthController(repository: repo, googleIdentity: _google);
+      await controller.signInWithGoogle();
 
       await controller.refreshUser();
 
@@ -344,7 +333,7 @@ void main() {
 
     test('refreshUser does nothing when signed out', () async {
       final repo = _FakeAuthRepository();
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
 
       await controller.refreshUser();
 
@@ -368,7 +357,7 @@ void main() {
         storedSession: true,
         profileResult: incomplete,
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
 
       await controller.restoreSession();
 
@@ -382,7 +371,7 @@ void main() {
         storedSession: true,
         profileResult: _user,
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
       await controller.restoreSession();
       expect(controller.needsProfile, isFalse);
     });
@@ -393,7 +382,7 @@ void main() {
         profileResult: incomplete,
         updateResult: _user,
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
       await controller.restoreSession();
 
       final error = await controller.saveProfile({
@@ -421,7 +410,7 @@ void main() {
             },
           ),
         );
-        final controller = AuthController(repository: repo);
+        final controller = AuthController(repository: repo, googleIdentity: _google);
         await controller.restoreSession();
 
         final error = await controller.saveProfile({'branch_email': 'x@y.com'});
@@ -438,7 +427,7 @@ void main() {
         storedSession: true,
         profileResult: _user,
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
       await controller.restoreSession();
       expect(controller.needsProfile, isFalse);
 
@@ -462,7 +451,7 @@ void main() {
         storedSession: true,
         profileResult: _user,
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
       await controller.restoreSession();
 
       controller.handleSessionExpired(
@@ -478,7 +467,7 @@ void main() {
         storedSession: true,
         profileResult: _user,
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
       await controller.restoreSession();
 
       controller.handleSessionExpired();
@@ -503,7 +492,7 @@ void main() {
         storedSession: true,
         profileResult: _user,
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
       await controller.restoreSession();
       expect(repo.requiredCalls, 0);
       expect(controller.needsProfile, isFalse);
@@ -519,7 +508,7 @@ void main() {
           profileResult: adminNoEmail,
           requiredAnswer: false,
         );
-        final controller = AuthController(repository: repo);
+        final controller = AuthController(repository: repo, googleIdentity: _google);
         await controller.restoreSession();
         expect(repo.requiredCalls, 1);
         expect(controller.needsProfile, isFalse);
@@ -570,8 +559,8 @@ void main() {
           profileComplete: false,
         ),
       );
-      final controller = AuthController(repository: repo);
-      await controller.signIn(email: 'a@b.com', password: 'x');
+      final controller = AuthController(repository: repo, googleIdentity: _google);
+      await controller.signInWithGoogle();
       expect(controller.needsProfile, isTrue);
     });
   });
@@ -588,7 +577,7 @@ void main() {
           statusCode: 401,
         ),
       );
-      final controller = AuthController(repository: repo);
+      final controller = AuthController(repository: repo, googleIdentity: _google);
       // What ApiClient does when the refresh is refused: it calls
       // onSessionExpired(reason) before the profile call fails.
       repo.beforeProfileError = () => controller.handleSessionExpired(reason);

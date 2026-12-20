@@ -5,6 +5,7 @@ import '../../../core/format/money.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/work_ui.dart';
+import '../data/crm_store.dart';
 import '../domain/crm_lead.dart';
 import 'crm_controller.dart';
 import 'crm_screen.dart';
@@ -16,43 +17,53 @@ Future<T?> _sheet<T>(BuildContext context, WidgetBuilder builder) =>
       useSafeArea: true,
       showDragHandle: true,
       backgroundColor: context.colors.bgCard,
-      builder: builder,
+      // useSafeArea keeps the sheet below the status bar only; this keeps
+      // its last button above the phone's navigation bar.
+      builder: (c) => SafeArea(top: false, child: builder(c)),
     );
 
-/// The web "Add New Contact" form: client name and phone required.
-Future<CrmLead?> showAddLeadSheet(
+/// The web "Add New Contact" form, or its edit form when [lead] is given.
+/// Client name and phone are required. Returns the saved contact.
+Future<CrmLead?> showLeadFormSheet(
   BuildContext context, {
-  required List<Choice> productChoices,
-  required Future<CrmLead> Function(Map<String, dynamic>) onSubmit,
+  CrmLead? lead,
+  required Future<CrmLead?> Function(CrmLeadFields) onSubmit,
 }) => _sheet<CrmLead>(
   context,
-  (_) => _AddLeadForm(productChoices: productChoices, onSubmit: onSubmit),
+  (_) => _LeadForm(lead: lead, onSubmit: onSubmit),
 );
 
-class _AddLeadForm extends StatefulWidget {
-  const _AddLeadForm({required this.productChoices, required this.onSubmit});
+class _LeadForm extends StatefulWidget {
+  const _LeadForm({required this.lead, required this.onSubmit});
 
-  final List<Choice> productChoices;
-  final Future<CrmLead> Function(Map<String, dynamic>) onSubmit;
+  final CrmLead? lead;
+  final Future<CrmLead?> Function(CrmLeadFields) onSubmit;
 
   @override
-  State<_AddLeadForm> createState() => _AddLeadFormState();
+  State<_LeadForm> createState() => _LeadFormState();
 }
 
-class _AddLeadFormState extends State<_AddLeadForm> {
+class _LeadFormState extends State<_LeadForm> {
   final _form = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _phone = TextEditingController();
-  final _email = TextEditingController();
-  final _vehicle = TextEditingController();
-  final _policy = TextEditingController();
-  final _premium = TextEditingController();
-  final _notes = TextEditingController();
-  String _product = 'motor';
-  DateTime? _expiry;
+  late final CrmLead? _old = widget.lead;
+  late final _name = TextEditingController(text: _old?.clientName);
+  late final _phone = TextEditingController(text: _old?.phone);
+  late final _email = TextEditingController(text: _old?.email);
+  late final _address = TextEditingController(text: _old?.address);
+  late final _vehicle = TextEditingController(text: _old?.vehicleReg);
+  late final _policy = TextEditingController(text: _old?.policyRef);
+  late final _premium = TextEditingController(
+    text: _old?.premium == null ? '' : _plain(_old!.premium!),
+  );
+  late final _notes = TextEditingController(text: _old?.notes);
+  late String _product = _old?.productType ?? 'motor';
+  late DateTime? _expiry = _old?.expiryDate;
   bool _busy = false;
-  Map<String, String> _serverErrors = const {};
+  Map<String, String> _errors = const {};
   String? _error;
+
+  static String _plain(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
 
   @override
   void dispose() {
@@ -60,6 +71,7 @@ class _AddLeadFormState extends State<_AddLeadForm> {
       _name,
       _phone,
       _email,
+      _address,
       _vehicle,
       _policy,
       _premium,
@@ -78,51 +90,66 @@ class _AddLeadFormState extends State<_AddLeadForm> {
       firstDate: DateTime(now.year - 2),
       lastDate: DateTime(now.year + 5),
     );
-    if (picked != null) setState(() => _expiry = picked);
+    if (picked != null) setState(() => _expiry = crmDay(picked));
   }
 
   Future<void> _submit() async {
     setState(() {
-      _serverErrors = const {};
+      _errors = const {};
       _error = null;
     });
     if (!_form.currentState!.validate()) return;
+    final premiumText = _premium.text.trim().replaceAll(RegExp(r'[₹,\s]'), '');
+    final premium = premiumText.isEmpty ? null : double.tryParse(premiumText);
+    if (premiumText.isNotEmpty && premium == null) {
+      setState(() => _errors = {'premium': 'Enter the premium as a number.'});
+      return;
+    }
     setState(() => _busy = true);
-    final e = _expiry;
     try {
-      final lead = await widget.onSubmit({
-        'client_name': _name.text.trim(),
-        'phone': _phone.text.trim(),
-        'email': _email.text.trim(),
-        'product_type': _product,
-        'vehicle_reg': _vehicle.text.trim().toUpperCase(),
-        'policy_ref': _policy.text.trim(),
-        if (_premium.text.trim().isNotEmpty) 'premium': _premium.text.trim(),
-        if (e != null)
-          'expiry_date':
-              '${e.year}-${e.month.toString().padLeft(2, '0')}-${e.day.toString().padLeft(2, '0')}',
-        'notes': _notes.text.trim(),
-      });
-      if (mounted) Navigator.of(context).pop(lead);
-    } on ApiException catch (err) {
+      final lead = await widget.onSubmit(
+        CrmLeadFields(
+          clientName: _name.text,
+          phone: _phone.text,
+          email: _email.text,
+          address: _address.text,
+          productType: _product,
+          vehicleReg: _vehicle.text,
+          policyRef: _policy.text,
+          premium: premium,
+          expiryDate: _expiry,
+          notes: _notes.text,
+        ),
+      );
+      if (!mounted) return;
+      if (lead == null) {
+        setState(() {
+          _busy = false;
+          _error = 'This contact is no longer on this phone.';
+        });
+        return;
+      }
+      Navigator.of(context).pop(lead);
+    } on CrmFormRejected catch (e) {
       setState(() {
         _busy = false;
-        _serverErrors = err.fieldErrors;
-        _error = err.fieldErrors.isEmpty ? err.message : null;
+        _errors = e.fieldErrors;
+      });
+    } catch (e) {
+      setState(() {
+        _busy = false;
+        _error = e is ApiException ? e.message : 'The contact was not saved.';
       });
     }
   }
 
   InputDecoration _dec(String label, String field) =>
-      InputDecoration(labelText: label, errorText: _serverErrors[field]);
+      InputDecoration(labelText: label, errorText: _errors[field]);
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final products =
-        widget.productChoices.isEmpty
-            ? const [Choice('motor', 'Motor Insurance')]
-            : widget.productChoices;
+    const products = crmProductChoices;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
@@ -133,7 +160,7 @@ class _AddLeadFormState extends State<_AddLeadForm> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Add New Contact',
+                _old == null ? 'Add New Contact' : 'Edit Contact',
                 style: TextStyle(
                   color: colors.textMain,
                   fontSize: 20,
@@ -215,7 +242,17 @@ class _AddLeadFormState extends State<_AddLeadForm> {
                     child: InkWell(
                       onTap: _pickExpiry,
                       child: InputDecorator(
-                        decoration: _dec('Expiry date', 'expiry_date'),
+                        decoration: _dec('Expiry date', 'expiry_date').copyWith(
+                          suffixIcon:
+                              _expiry == null
+                                  ? null
+                                  : IconButton(
+                                    tooltip: 'Clear expiry date',
+                                    icon: const Icon(Icons.close, size: 18),
+                                    onPressed:
+                                        () => setState(() => _expiry = null),
+                                  ),
+                        ),
                         child: Text(
                           _expiry == null ? 'Pick' : formatDay(_expiry),
                           style: TextStyle(color: colors.textMain),
@@ -224,6 +261,12 @@ class _AddLeadFormState extends State<_AddLeadForm> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _address,
+                decoration: _dec('Address', 'address'),
+                maxLines: 2,
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -237,7 +280,7 @@ class _AddLeadFormState extends State<_AddLeadForm> {
               ],
               const SizedBox(height: 18),
               CoralButton(
-                label: 'Save contact',
+                label: _old == null ? 'Save contact' : 'Save changes',
                 expand: true,
                 busy: _busy,
                 onPressed: _submit,
@@ -277,10 +320,17 @@ class _LeadSheetState extends State<_LeadSheet> {
   @override
   void initState() {
     super.initState();
-    // The list row has no activity history; the detail does.
-    widget.controller.detail(_lead.id).then((full) {
-      if (mounted) setState(() => _lead = full);
-    }, onError: (_) {});
+    // The list row has no history; the stored contact does.
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final full = await widget.controller.detail(_lead.id);
+      if (mounted && full != null) setState(() => _lead = full);
+    } catch (_) {
+      // The row from the list stays on screen.
+    }
   }
 
   Future<void> _status(String status) async {
@@ -292,9 +342,18 @@ class _LeadSheetState extends State<_LeadSheet> {
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (ok) {
-      final full = await widget.controller.detail(_lead.id);
-      if (mounted) setState(() => _lead = full);
+    if (ok) await _refresh();
+  }
+
+  Future<void> _edit() async {
+    final saved = await showLeadFormSheet(
+      context,
+      lead: _lead,
+      onSubmit: (f) => widget.controller.edit(_lead, f),
+    );
+    if (saved != null && mounted) {
+      setState(() => _lead = saved);
+      showNote(context, 'Contact updated.');
     }
   }
 
@@ -404,7 +463,7 @@ class _LeadSheetState extends State<_LeadSheet> {
           if (_lead.activities.isNotEmpty) ...[
             const SizedBox(height: 14),
             Text(
-              'Activity',
+              'History',
               style: TextStyle(
                 color: colors.textMain,
                 fontSize: 15,
@@ -417,10 +476,20 @@ class _LeadSheetState extends State<_LeadSheet> {
                 dense: true,
                 leading: Icon(Icons.history, color: colors.textMuted),
                 title: Text(a.description.isEmpty ? a.type : a.description),
-                subtitle: Text(formatDay(a.createdAt)),
+                subtitle: Text(
+                  a.createdAt == null
+                      ? ''
+                      : '${formatDay(a.createdAt)} ${formatTime(a.createdAt!)}',
+                ),
               ),
           ],
           const SizedBox(height: 18),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _edit,
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Edit details'),
+          ),
+          const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: _busy ? null : _delete,
             icon: Icon(Icons.delete_outline, color: colors.danger),

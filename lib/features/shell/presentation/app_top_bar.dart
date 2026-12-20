@@ -296,13 +296,11 @@ class _AccountMenu extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    // The profile's own branch name first (phase 2); the old
-                    // branch link only until one is saved.
+                    // The profile's own branch name, else the email. No role
+                    // label: since phase 6 every user is the same kind.
                     (user.branchName ?? '').isNotEmpty
-                        ? '${user.role.label} · ${user.branchName}'
-                        : user.branch == null
-                        ? '${user.role.label} · ${user.email}'
-                        : '${user.role.label} · ${user.branch}',
+                        ? user.branchName!
+                        : user.email,
                     style: TextStyle(color: colors.textMuted, fontSize: 11.5),
                   ),
                   if (user.displayCode != null) ...[

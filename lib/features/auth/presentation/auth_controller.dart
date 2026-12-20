@@ -30,7 +30,7 @@ enum AuthStatus {
   /// No valid session - show the sign-in screen.
   signedOut,
 
-  /// Credentials in flight.
+  /// Google sign-in in flight.
   authenticating,
 
   /// Signed in, [AuthController.user] is non-null.
@@ -144,33 +144,10 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Returns true on success. The error is held in [errorMessage] rather than
-  /// thrown, so the sign-in form can render it inline.
-  Future<bool> signIn({required String email, required String password}) async {
-    _errorMessage = null;
-    _set(AuthStatus.authenticating);
-
-    try {
-      _user = await _repository.signIn(email: email, password: password);
-      await _settleProfileGate();
-      _set(AuthStatus.signedIn);
-      return true;
-    } on ApiException catch (e) {
-      _user = null;
-      _errorMessage = e.message;
-      _set(AuthStatus.signedOut);
-      return false;
-    } catch (e) {
-      _user = null;
-      _errorMessage = 'Unexpected error: $e';
-      _set(AuthStatus.signedOut);
-      return false;
-    }
-  }
-
   /// Google's account picker, then the backend's `POST /auth/google/`.
   /// Returns true on success; closing the picker returns false with no
-  /// error. Errors land in [errorMessage] as with [signIn].
+  /// error. Errors are held in [errorMessage] rather than thrown, so the
+  /// sign-in screen can show them inline.
   Future<bool> signInWithGoogle() async {
     _errorMessage = null;
     _googleInFlight = true;

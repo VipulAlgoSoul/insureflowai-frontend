@@ -24,24 +24,9 @@ class _StubAuthRepository implements AuthRepository {
   _StubAuthRepository({this.error});
 
   final ApiException? error;
-  String? lastEmail;
-  String? lastPassword;
-  int signInCalls = 0;
 
   @override
   Future<bool> hasStoredSession() async => false;
-
-  @override
-  Future<AppUser> signIn({
-    required String email,
-    required String password,
-  }) async {
-    signInCalls++;
-    lastEmail = email;
-    lastPassword = password;
-    if (error != null) throw error!;
-    return _user;
-  }
 
   String? lastGoogleToken;
 
@@ -132,151 +117,61 @@ void main() {
     });
   });
 
-  testWidgets('renders the brand, heading and both fields', (tester) async {
-    await _pumpSignIn(tester, _StubAuthRepository());
+  testWidgets('renders the brand and Google sign-in only', (tester) async {
+    await _pumpSignIn(tester, _StubAuthRepository(), google: _FakeGoogle());
 
-    // Twice on purpose: the card heading and the submit button, same as the
-    // web template's <h1> and its submit button.
-    expect(find.text('Sign in'), findsNWidgets(2));
-    expect(find.widgetWithText(ElevatedButton, 'Sign in'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
     expect(
-      find.text('Enter your credentials to access your workspace.'),
+      find.text('Passwords are no longer used to sign in to InsureFlowAI.'),
       findsOneWidget,
     );
-    expect(find.text('Email address'), findsOneWidget);
-    expect(find.text('Password'), findsOneWidget);
-    expect(find.text('Forgot password?'), findsOneWidget);
-    expect(find.text('Sign up / Register'), findsOneWidget);
-    // The wordmark is split into three spans; check the tagline instead.
+    // No password form: the server refuses every password.
+    expect(find.byType(TextFormField), findsNothing);
+    expect(find.text('Password'), findsNothing);
+    expect(find.text('Forgot password?'), findsNothing);
+    expect(find.text('Sign up / Register'), findsNothing);
     expect(
       find.text('Your intelligent insurance management platform.'),
       findsOneWidget,
     );
   });
 
-  testWidgets('empty fields are rejected before any network call', (
-    tester,
-  ) async {
-    final repo = _StubAuthRepository();
-    await _pumpSignIn(tester, repo);
-
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign in'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Enter your email address'), findsOneWidget);
-    expect(find.text('Password is required'), findsOneWidget);
-    expect(repo.signInCalls, 0);
-  });
-
-  testWidgets('a malformed email is rejected locally', (tester) async {
-    final repo = _StubAuthRepository();
-    await _pumpSignIn(tester, repo);
-
-    await tester.enterText(find.byType(TextFormField).first, 'notanemail');
-    await tester.enterText(find.byType(TextFormField).last, 'something');
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign in'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Enter a valid email address'), findsOneWidget);
-    expect(repo.signInCalls, 0);
-  });
-
-  testWidgets('valid credentials reach the repository', (tester) async {
-    final repo = _StubAuthRepository();
-    final controller = await _pumpSignIn(tester, repo);
-
-    await tester.enterText(
-      find.byType(TextFormField).first,
-      'fluttertest@insureflow.local',
-    );
-    await tester.enterText(find.byType(TextFormField).last, 'FlutterTest@123');
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign in'));
-    await tester.pumpAndSettle();
-
-    expect(repo.signInCalls, 1);
-    expect(repo.lastEmail, 'fluttertest@insureflow.local');
-    expect(repo.lastPassword, 'FlutterTest@123');
-    expect(controller.status, AuthStatus.signedIn);
-  });
-
-  testWidgets('a 401 renders the backend message inline', (tester) async {
-    final repo = _StubAuthRepository(
-      error: const ApiException(
-        message: 'No active account found with the given credentials',
-        kind: ApiErrorKind.unauthorized,
-        statusCode: 401,
-      ),
-    );
-    await _pumpSignIn(tester, repo);
-
-    await tester.enterText(find.byType(TextFormField).first, 'a@b.com');
-    await tester.enterText(find.byType(TextFormField).last, 'wrong');
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign in'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text('No active account found with the given credentials'),
-      findsOneWidget,
-    );
-    // Still on the form, not navigated away.
-    expect(find.text('Email address'), findsOneWidget);
-  });
-
-  testWidgets('the eye button toggles password obscuring', (tester) async {
-    await _pumpSignIn(tester, _StubAuthRepository());
-
-    EditableText passwordField() => tester.widget<EditableText>(
-      find.descendant(
-        of: find.byType(TextFormField).last,
-        matching: find.byType(EditableText),
-      ),
-    );
-
-    expect(passwordField().obscureText, isTrue);
-
-    await tester.tap(find.byIcon(Icons.visibility_outlined));
-    await tester.pumpAndSettle();
-    expect(passwordField().obscureText, isFalse);
-
-    await tester.tap(find.byIcon(Icons.visibility_off_outlined));
-    await tester.pumpAndSettle();
-    expect(passwordField().obscureText, isTrue);
-  });
-
-  testWidgets('the button shows a spinner and blocks double submits', (
+  testWidgets('the Google button shows a spinner and blocks double taps', (
     tester,
   ) async {
     // A repository that never completes, to hold the busy state.
-    await _pumpSignIn(tester, _SlowAuthRepository());
+    await _pumpSignIn(tester, _SlowAuthRepository(), google: _FakeGoogle());
 
-    await tester.enterText(find.byType(TextFormField).first, 'a@b.com');
-    await tester.enterText(find.byType(TextFormField).last, 'pw');
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign in'));
+    await tester.tap(find.text('Continue with Google'));
     await tester.pump();
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    // Disabled while in flight.
-    final button = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+    final button = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
     expect(button.onPressed, isNull);
   });
+
   group('Continue with Google', () {
-    testWidgets('is hidden without Firebase', (tester) async {
+    testWidgets('without Firebase, says this build cannot sign in', (
+      tester,
+    ) async {
       await _pumpSignIn(tester, _StubAuthRepository());
       expect(find.text('Continue with Google'), findsNothing);
-      expect(find.text('or sign in with email'), findsNothing);
+      expect(
+        find.textContaining('Google sign-in is not set up in this build'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('signs in with the Firebase token', (tester) async {
       final repo = _StubAuthRepository();
       final controller = await _pumpSignIn(tester, repo, google: _FakeGoogle());
-      expect(find.text('or sign in with email'), findsOneWidget);
 
       await tester.tap(find.text('Continue with Google'));
       await tester.pumpAndSettle();
 
       expect(repo.lastGoogleToken, 'firebase-id-token');
       expect(controller.status, AuthStatus.signedIn);
-      expect(repo.signInCalls, 0);
     });
 
     testWidgets('closing the picker shows no error', (tester) async {
@@ -350,12 +245,9 @@ class _SlowAuthRepository implements AuthRepository {
   Future<bool> hasStoredSession() async => false;
 
   @override
-  Future<AppUser> signIn({required String email, required String password}) =>
-  // Never resolves, so the UI stays in its authenticating state.
-  Future.any([]);
-
-  @override
-  Future<AppUser> signInWithGoogle(String firebaseIdToken) => Future.any([]);
+  Future<AppUser> signInWithGoogle(String firebaseIdToken) =>
+      // Never resolves, so the UI stays in its authenticating state.
+      Future.any([]);
 
   @override
   Future<AppUser> fetchProfile() async => _user;

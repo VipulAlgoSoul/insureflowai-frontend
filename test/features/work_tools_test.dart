@@ -5,8 +5,6 @@ import 'package:insureflowai/core/network/api_exception.dart';
 import 'package:insureflowai/core/network/token_store.dart';
 import 'package:insureflowai/core/theme/app_theme.dart';
 import 'package:insureflowai/features/auth/data/auth_repository.dart';
-import 'package:insureflowai/features/crm/data/crm_repository.dart';
-import 'package:insureflowai/features/crm/presentation/crm_screen.dart';
 import 'package:insureflowai/features/insuresnap/data/insuresnap_repository.dart';
 import 'package:insureflowai/features/insuresnap/presentation/insuresnap_screen.dart';
 import 'package:insureflowai/features/quotes/data/quotes_repository.dart';
@@ -17,52 +15,6 @@ import '../helpers/fake_api_client.dart';
 
 // Response bodies trimmed from the real endpoints (captured from the dev
 // backend in a rolled-back transaction).
-
-Map<String, dynamic> _lead({int id = 2, String status = 'new'}) => {
-  'id': id,
-  'client_name': 'Ravi Kumar',
-  'phone': '9876543210',
-  'email': null,
-  'address': '',
-  'product_type': 'motor',
-  'product_label': 'Motor Insurance',
-  'policy_ref': '',
-  'vehicle_reg': 'KL07AB1234',
-  'premium': '12000.00',
-  'expiry_date': '2026-12-06',
-  'status': status,
-  'status_label': status == 'new' ? 'New' : 'Contacted',
-  'notes': '',
-  'initials': 'RK',
-  'days_to_expiry': 3,
-  'expiry_urgency': 'critical',
-  'whatsapp_link': 'https://wa.me/919876543210?text=Hi',
-  'call_link': 'tel:9876543210',
-  'created_at': '2026-12-03T11:05:42+05:30',
-  'updated_at': '2026-12-03T11:05:42+05:30',
-};
-
-const _choices = [
-  {'value': 'new', 'label': 'New'},
-  {'value': 'contacted', 'label': 'Contacted'},
-];
-
-Map<String, dynamic> _crmSummary() => {
-  'kpis': {
-    'total': 7,
-    'new': 3,
-    'contacted': 2,
-    'quote_sent': 1,
-    'renewal_due': 1,
-  },
-  'pipeline': [],
-  'alerts': {'critical': 4, 'high': 0, 'medium': 0},
-  'follow_ups': [_lead()],
-  'status_choices': _choices,
-  'product_choices': [
-    {'value': 'motor', 'label': 'Motor Insurance'},
-  ],
-};
 
 Map<String, dynamic> _quoteRow() => {
   'pk': 9,
@@ -172,101 +124,6 @@ void main() {
       final tokens = _MemoryTokens();
       await AuthRepository(client: api, tokenStore: tokens).signOut();
       expect(tokens.refresh, isNull);
-    });
-  });
-
-  group('CRM', () {
-    late FakeApiClient api;
-
-    setUp(() {
-      api = FakeApiClient({
-        'GET /crm/': (_, __) => _crmSummary(),
-        'GET /crm/leads/':
-            (q, _) => {
-              'count': q?['q'] == 'nobody' ? 0 : 1,
-              'next': null,
-              'results': q?['q'] == 'nobody' ? [] : [_lead()],
-            },
-        'POST /crm/leads/':
-            (_, body) => {
-              ..._lead(id: 3),
-              'client_name': (body as Map)['client_name'],
-            },
-        'GET /crm/leads/2/': (_, __) => {..._lead(), 'activities': []},
-        'POST /crm/leads/2/status/': (_, __) => {},
-      });
-    });
-
-    Widget screen() => _host(const CrmScreen(), [
-      Provider<CrmRepository>.value(value: CrmRepository(client: api)),
-    ]);
-
-    testWidgets('shows the figures, the renewals strip and the ledger', (
-      tester,
-    ) async {
-      await tester.pumpWidget(screen());
-      await tester.pumpAndSettle();
-      expect(find.text('Total Contacts'), findsOneWidget);
-      expect(find.text('7'), findsOneWidget);
-      expect(find.textContaining('4 renewals'), findsOneWidget);
-      expect(find.text('Ravi Kumar'), findsOneWidget);
-      expect(find.text('3 days left'), findsOneWidget);
-      expect(find.text('1 shown'), findsOneWidget);
-    });
-
-    testWidgets('search reaches the server and an empty result says so', (
-      tester,
-    ) async {
-      await tester.pumpWidget(screen());
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, 'nobody');
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
-      expect(api.callsTo('GET', '/crm/leads/').last.$3?['q'], 'nobody');
-      expect(find.text('No matching leads'), findsOneWidget);
-    });
-
-    testWidgets('Add New Contact posts the form', (tester) async {
-      await tester.pumpWidget(screen());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add New\nContact'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Save contact'));
-      await tester.tap(find.text('Save contact'));
-      await tester.pump();
-      expect(find.text('Client name is required.'), findsOneWidget);
-
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Client name *'),
-        'Meera Das',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Phone *'),
-        '9123456789',
-      );
-      await tester.ensureVisible(find.text('Save contact'));
-      await tester.tap(find.text('Save contact'));
-      await tester.pumpAndSettle();
-      final body = api.callsTo('POST', '/crm/leads/').single.$4 as Map;
-      expect(body['client_name'], 'Meera Das');
-      expect(body['phone'], '9123456789');
-      expect(body['product_type'], 'motor');
-      expect(find.text('Lead "Meera Das" added.'), findsOneWidget);
-    });
-
-    testWidgets('a lead opens with its status control', (tester) async {
-      await tester.pumpWidget(screen());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ravi Kumar'));
-      await tester.pumpAndSettle();
-      expect(find.text('Delete lead'), findsOneWidget);
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Contacted').last);
-      await tester.pumpAndSettle();
-      expect(api.callsTo('POST', '/crm/leads/2/status/').single.$4, {
-        'status': 'contacted',
-      });
     });
   });
 

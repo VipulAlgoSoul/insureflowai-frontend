@@ -25,7 +25,7 @@ enum LashwanaView { closed, open, minimised }
 /// The text goes through [PiiRedactor] first: the client's name, address,
 /// phone, email, PAN and Aadhaar are replaced on the phone, so neither the
 /// server nor the AI model sees them. [clientNames] (the agent's renewal
-/// register, on this phone) helps it find names. Page images are sent as
+/// register and CRM, on this phone) help it find names. Page images are sent as
 /// they are; they are only used when the phone could not read the text.
 class LashwanaController extends ChangeNotifier {
   LashwanaController({

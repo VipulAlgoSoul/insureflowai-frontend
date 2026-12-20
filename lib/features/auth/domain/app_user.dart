@@ -17,7 +17,6 @@ class AppUser {
     this.mobile,
     this.branch,
     this.agentCode,
-    this.isBranchAdmin = false,
     this.isActive = true,
     this.branchName,
     this.branchEmail,
@@ -33,7 +32,6 @@ class AppUser {
   final SubscriptionPlan plan;
   final Branch? branch;
   final String? agentCode;
-  final bool isBranchAdmin;
   final bool isActive;
 
   /// Profile first (phase 2): the user's own branch, typed on their profile.
@@ -66,7 +64,6 @@ class AppUser {
               ? Branch.fromJson(Map<String, dynamic>.from(branchJson))
               : null,
       agentCode: json['agent_code'] as String?,
-      isBranchAdmin: json['is_branch_admin'] as bool? ?? false,
       isActive: json['is_active'] as bool? ?? true,
       branchName: json['branch_name'] as String?,
       branchEmail: json['branch_email'] as String?,
@@ -104,7 +101,9 @@ class AppUser {
   String toString() => 'AppUser($id, $email, ${role.apiValue})';
 }
 
-/// `CustomUser.Role` on the backend.
+/// `CustomUser.Role` on the backend. Since phase 6 (17 Dec 2026) every app
+/// user is an agent; admin is the owner's own account. Staff and customer
+/// are kept only so an old answer still parses.
 enum UserRole {
   admin('admin', 'Admin'),
   staff('staff', 'Staff'),

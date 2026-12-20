@@ -70,6 +70,9 @@ class AppConfig {
           ? '$productionBaseUrl/billing/plans/'
           : '$productionBaseUrl/billing/plans/?plan=$planCode#plan-$planCode';
 
+  /// The website's Reports page (every signed-in user has one since phase 6).
+  static String get webReportsUrl => '$productionBaseUrl/reports/';
+
   /// Dev escape hatch: skip the sign-in screen and land straight on the app
   /// shell with a stub user.
   ///
@@ -87,18 +90,15 @@ class AppConfig {
       const bool.fromEnvironment('IFA_BYPASS_AUTH', defaultValue: false);
 
   // --- Endpoints -----------------------------------------------------------
-  // Verified against the running backend. `login` and `tokenRefresh` are
-  // SimpleJWT's TokenObtainPairView / TokenRefreshView; the rest are the
-  // project's own DRF views.
-
-  /// POST {email, password} -> 200 {access, refresh} | 401 {detail}
-  static const String login = '/auth/login/';
+  // Verified against the running backend. `tokenRefresh` is SimpleJWT's
+  // TokenRefreshView; the rest are the project's own DRF views. The app signs
+  // in with Google only: the server's password login (`/auth/login/`) always
+  // refuses since phase 6 (17 Dec 2026).
 
   /// POST {id_token} -> 200 {status, access, refresh, created, user{...}}
   /// | 400/403/429/503 {status: error, message} | 404 while the server's
   /// Google sign-in is switched off. `id_token` is a Firebase ID token from
-  /// [GoogleIdentity]; the refresh token it returns keeps renewing while
-  /// password sign-in is off.
+  /// [GoogleIdentity]; only the refresh tokens it returns are renewed.
   static const String googleSignIn = '/auth/google/';
 
   /// POST {refresh} -> 200 {access, refresh}
@@ -128,11 +128,8 @@ class AppConfig {
   /// authentication.
   static String get insuranceNews => '$baseUrl/api/insurance-news';
 
-  // --- Work tools (CRM, My Quotes, Renewals, InsureSnap) -------------------
-  static const String crm = '/crm/';
-  static const String crmLeads = '/crm/leads/';
-  static String crmLead(int id) => '/crm/leads/$id/';
-  static String crmLeadStatus(int id) => '/crm/leads/$id/status/';
+  // --- Work tools (My Quotes, InsureSnap) ---------------------------------
+  // The CRM and the renewal register are kept on the phone: no endpoints.
 
   static const String quotesSummary = '/quotes/';
   static const String quotesList = '/quotes/list/';
