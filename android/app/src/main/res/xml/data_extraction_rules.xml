@@ -2,8 +2,8 @@
 <!--
   Android 12+: nothing of this app's private data leaves the phone through
   Google cloud backup or a device-to-device transfer. The renewal register
-  (customer names, mobiles, policies) is kept on this phone only, and its
-  key lives in the Keystore, which is never copied anyway. Older Android
+  and the CRM (customer names, mobiles, policies) are kept on this phone
+  only, and their keys live in the Keystore, which is never copied anyway. Older Android
   versions are covered by allowBackup="false" in the manifest.
 -->
 <data-extraction-rules>

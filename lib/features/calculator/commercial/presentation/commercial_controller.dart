@@ -489,6 +489,7 @@ class CommercialController extends ChangeNotifier {
               id: quote.id,
               totalPremium: total,
               addedToCrm: quote.addedToCrm,
+              crmFailed: quote.crmFailed,
               message: quote.message,
               alreadySaved: quote.alreadySaved,
             )

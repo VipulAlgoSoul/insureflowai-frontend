@@ -5,22 +5,35 @@ import '../../../core/data/paged.dart';
 import '../../../core/format/money.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/work_ui.dart';
-import '../data/crm_repository.dart';
+import '../../auth/presentation/auth_controller.dart';
+import '../data/crm_book.dart';
 import '../domain/crm_lead.dart';
 import 'crm_controller.dart';
 import 'crm_lead_sheets.dart';
 
 /// The web's CRM page (`quotes/crm/`) on a phone: heading with "Add New
 /// Contact", four figure tiles, the renewals strip, then the contact ledger.
+/// Every contact is kept on this phone only, encrypted, like the renewal
+/// register: the server keeps no CRM.
 class CrmScreen extends StatelessWidget {
-  const CrmScreen({super.key, this.asTab = false});
+  const CrmScreen({super.key, this.asTab = false, this.clock = DateTime.now});
 
   final bool asTab;
 
+  /// "Today" for the renewal figures; fixed in tests.
+  final DateTime Function() clock;
+
   @override
   Widget build(BuildContext context) {
+    final user = context.watch<AuthController>().user;
+    if (user == null) return const SizedBox.shrink();
     return ChangeNotifierProvider(
-      create: (c) => CrmController(c.read<CrmRepository>())..load(),
+      key: ValueKey(user.id),
+      create:
+          (c) => CrmController(
+            openStore: () => c.read<CrmBook>().storeFor(user.id),
+            clock: clock,
+          )..load(),
       child: _CrmView(asTab: asTab),
     );
   }
@@ -33,14 +46,37 @@ class _CrmView extends StatelessWidget {
 
   Future<void> _add(BuildContext context) async {
     final c = context.read<CrmController>();
-    final created = await showAddLeadSheet(
-      context,
-      productChoices: c.summary.productChoices,
-      onSubmit: c.add,
-    );
+    final created = await showLeadFormSheet(context, onSubmit: c.add);
     if (created != null && context.mounted) {
       showNote(context, 'Lead "${created.clientName}" added.');
     }
+  }
+
+  Future<void> _confirmDeleteAll(BuildContext context, CrmController c) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder:
+          (d) => AlertDialog(
+            title: const Text('Delete all contacts?'),
+            content: const Text(
+              'Every contact, status and note in your CRM is removed from '
+              'this phone. This cannot be undone.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(d, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(d, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          ),
+    );
+    if (yes != true || !context.mounted) return;
+    await c.deleteAll();
+    if (context.mounted) showNote(context, 'CRM deleted from this phone.');
   }
 
   @override
@@ -100,7 +136,7 @@ class _CrmView extends StatelessWidget {
         SectionHeader(title: 'Contact ledger', trailing: '${c.count} shown'),
         const SizedBox(height: 12),
         SearchBox(
-          hint: 'Search name, phone, policy or vehicle',
+          hint: 'Search name, phone, email, policy or vehicle',
           initial: c.query,
           onSearch: c.search,
         ),
@@ -143,13 +179,31 @@ class _CrmView extends StatelessWidget {
               ),
             ),
         ListStatus(controller: c, onRetry: c.load),
-        if (c.phase == LoadPhase.ready && c.items.isNotEmpty) ...[
+        if (c.phase == LoadPhase.ready) ...[
+          const SizedBox(height: 6),
+          if (c.items.isNotEmpty)
+            Text(
+              'Showing ${c.items.length} of ${k['total'] ?? c.count} total leads',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.textMuted, fontSize: 12),
+            ),
           const SizedBox(height: 6),
           Text(
-            'Showing ${c.items.length} of ${k['total'] ?? c.count} total leads',
+            'Your CRM is stored only on this phone, encrypted. It is not '
+            'backed up: deleting the app deletes it.',
             textAlign: TextAlign.center,
             style: TextStyle(color: colors.textMuted, fontSize: 12),
           ),
+          if ((k['total'] ?? 0) > 0)
+            Center(
+              child: TextButton(
+                onPressed: () => _confirmDeleteAll(context, c),
+                child: Text(
+                  'Delete all contacts from this phone',
+                  style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+                ),
+              ),
+            ),
         ],
       ],
     );

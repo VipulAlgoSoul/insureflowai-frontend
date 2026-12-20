@@ -1031,7 +1031,7 @@ class _CustomerViewState extends State<_CustomerView> {
                 title: const Text('Quote saved'),
                 content: Text(
                   'Quote #${quote.id} · Total ${formatRupees(quote.totalPremium)}'
-                  '${quote.addedToCrm ? '\nCustomer added to CRM.' : ''}',
+                  '${quote.crmNote}',
                   textAlign: TextAlign.center,
                 ),
                 actions: [
@@ -1099,7 +1099,7 @@ class _CustomerViewState extends State<_CustomerView> {
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               title: Text(
-                'Add this customer to CRM?',
+                'Also add to my CRM (kept on this phone)',
                 style: TextStyle(color: colors.textSecondary, fontSize: 14),
               ),
               onChanged: (v) => setState(() => _addToCrm = v ?? false),

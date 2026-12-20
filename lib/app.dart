@@ -17,7 +17,7 @@ import 'features/home/presentation/dashboard_controller.dart';
 import 'features/shell/presentation/app_shell.dart';
 import 'features/subscriptions/data/subscription_repository.dart';
 import 'features/subscriptions/presentation/subscription_controller.dart';
-import 'features/crm/data/crm_repository.dart';
+import 'features/crm/data/crm_book.dart';
 import 'features/insuresnap/data/insuresnap_repository.dart';
 import 'features/lashwana_ai/data/lashwana_repository.dart';
 import 'features/notifications/data/notifications_repository.dart';
@@ -59,8 +59,22 @@ class InsureFlowApp extends StatelessWidget {
     );
     final dashboardRepository = DashboardRepository(client: apiClient);
     final subscriptionRepository = SubscriptionRepository(client: apiClient);
-    final calculatorRepository = CalculatorRepository(client: apiClient);
-    final crmRepository = CrmRepository(client: apiClient);
+    // The CRM is kept on this phone, never on the server.
+    final crmBook = CrmBook();
+    // Set once the auth controller exists: whose CRM a saved quote joins.
+    int? signedInUserId;
+    final calculatorRepository = CalculatorRepository(
+      client: apiClient,
+      addToCrm: (contact) async {
+        final userId = signedInUserId;
+        if (userId == null) return false;
+        (await crmBook.storeFor(userId)).addFromQuote(
+          contact,
+          now: DateTime.now(),
+        );
+        return true;
+      },
+    );
     final quotesRepository = QuotesRepository(client: apiClient);
     // The renewal register is kept on this phone, never on the server.
     final renewalRegister = RenewalRegister();
@@ -82,9 +96,13 @@ class InsureFlowApp extends StatelessWidget {
             apiClient.onSessionExpired = controller.handleSessionExpired;
             // Same for "complete your profile first" (403 profile_incomplete).
             apiClient.onProfileIncomplete = controller.handleProfileIncomplete;
-            // Close the open register when its user signs out.
+            // Close the open register and CRM when their user signs out.
             controller.addListener(() {
-              if (controller.user == null) renewalRegister.close();
+              signedInUserId = controller.user?.id;
+              if (controller.user == null) {
+                renewalRegister.close();
+                crmBook.close();
+              }
             });
             controller.restoreSession();
             return controller;
@@ -107,7 +125,7 @@ class InsureFlowApp extends StatelessWidget {
         // as long as that screen.
         Provider<CalculatorRepository>.value(value: calculatorRepository),
         // Work tools: each screen creates its own controller from these.
-        Provider<CrmRepository>.value(value: crmRepository),
+        Provider<CrmBook>.value(value: crmBook),
         Provider<QuotesRepository>.value(value: quotesRepository),
         Provider<RenewalRegister>.value(value: renewalRegister),
         Provider<InsuresnapRepository>.value(value: insuresnapRepository),
@@ -118,12 +136,24 @@ class InsureFlowApp extends StatelessWidget {
               (_) => LashwanaController(
                 repository: lashwanaRepository,
                 // Helps the phone find client names to take out of a
-                // document before it is sent; the register stays here.
+                // document before it is sent; the register and the CRM stay
+                // here. A store that cannot open adds no names.
                 clientNames:
                     (userId) async => [
-                      for (final row
-                          in (await renewalRegister.storeFor(userId)).all())
-                        row.clientName,
+                      ...await _namesOr(
+                        () async => [
+                          for (final row
+                              in (await renewalRegister.storeFor(userId)).all())
+                            row.clientName,
+                        ],
+                      ),
+                      ...await _namesOr(
+                        () async => [
+                          for (final lead
+                              in (await crmBook.storeFor(userId)).all())
+                            lead.clientName,
+                        ],
+                      ),
                     ],
               ),
         ),
@@ -240,5 +270,14 @@ class _SplashScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// [read]'s names, or none when that store cannot be opened.
+Future<List<String>> _namesOr(Future<List<String>> Function() read) async {
+  try {
+    return await read();
+  } catch (_) {
+    return const [];
   }
 }

@@ -785,7 +785,7 @@ Future<void> _showSavedDialog(BuildContext context, SavedQuote quote) async {
           title: Text(quote.alreadySaved ? 'Already saved' : 'Quote saved'),
           content: Text(
             'Quote #${quote.id}\n${quote.message}'
-            '${quote.addedToCrm ? '\nCustomer added to CRM.' : ''}',
+            '${quote.crmNote}',
             textAlign: TextAlign.center,
           ),
           actions: [

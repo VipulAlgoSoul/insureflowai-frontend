@@ -53,7 +53,6 @@ class DashboardTools {
   const DashboardTools._();
 
   static const _agentAndUp = [UserRole.admin, UserRole.staff, UserRole.agent];
-  static const _staffAndUp = [UserRole.admin, UserRole.staff];
 
   /// The eight always-visible tiles, in the web UI's order.
   static const List<DashboardTool> primary = [
@@ -135,7 +134,7 @@ class DashboardTools {
       asset: 'tool-reports',
       tint: TileTint.mint,
       isSecondary: true,
-      visibleTo: _staffAndUp,
+      visibleTo: _agentAndUp,
     ),
     DashboardTool(
       id: 'notifications',
@@ -143,22 +142,6 @@ class DashboardTools {
       asset: 'tool-notifications',
       tint: TileTint.peach,
       isSecondary: true,
-    ),
-    DashboardTool(
-      id: 'agent_quotes',
-      label: 'Agent Quotes',
-      asset: 'tool-agent-quotes',
-      tint: TileTint.blue,
-      isSecondary: true,
-      visibleTo: _staffAndUp,
-    ),
-    DashboardTool(
-      id: 'agents',
-      label: 'Agents',
-      asset: 'tool-agents',
-      tint: TileTint.coral,
-      isSecondary: true,
-      visibleTo: _staffAndUp,
     ),
   ];
 

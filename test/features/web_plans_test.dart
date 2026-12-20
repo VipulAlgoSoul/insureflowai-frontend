@@ -46,9 +46,6 @@ class _Auth implements AuthRepository {
   @override
   Future<bool> profileRequired() async => false;
 
-  @override
-  Future<AppUser> signIn({required String email, required String password}) =>
-      throw UnimplementedError();
 
   @override
   Future<AppUser> signInWithGoogle(String firebaseIdToken) =>

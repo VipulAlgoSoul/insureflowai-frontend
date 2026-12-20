@@ -10,8 +10,11 @@
 ///   POST save   {payload + proposer_name, mobile, email, add_to_crm,
 ///                save_token, ...product extras}
 ///             -> 200 {status: ok, quote_id, total_premium, message,
-///                     added_to_crm, already_saved?}
+///                     added_to_crm (always false), already_saved?}
 ///              | 400 {status: error, message}
+///
+/// The server keeps no customer name and no CRM: `add_to_crm` is acted on
+/// by the app, which puts the customer into the CRM on the phone.
 ///
 /// A save with the same `save_token` as an earlier one returns that quote
 /// instead of a second one (not private car: its API save ignores the token).

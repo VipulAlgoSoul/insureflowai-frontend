@@ -40,7 +40,8 @@ class WorkScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final bottom = asTab ? 112 + MediaQuery.paddingOf(context).bottom : 32.0;
+    // Clear of the floating nav (a tab) or the phone's own navigation bar.
+    final bottom = (asTab ? 112 : 32) + MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       backgroundColor: colors.bgMain,
       appBar: asTab ? const AppTopBar() : AppBar(title: Text(title)),

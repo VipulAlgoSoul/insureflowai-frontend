@@ -39,9 +39,6 @@ class _Repo implements AuthRepository {
   @override
   Future<AppUser> updateProfile(Map<String, String> fields) async => user;
   @override
-  Future<AppUser> signIn({required String email, required String password}) =>
-      throw UnimplementedError();
-  @override
   Future<AppUser> signInWithGoogle(String firebaseIdToken) =>
       throw UnimplementedError();
   @override
